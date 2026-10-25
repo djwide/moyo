@@ -10,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any
 
-from .citations import attach_chunk_citations, resolve_claim_citations
+from .citations import attach_chunk_citations, extract_inline_links, resolve_claim_citations
 from .parse import Chunk
 from .textclean import plain_text
 from moyo.llm.content_filter import strip_reasoning_spill
@@ -190,37 +190,163 @@ def _salvage_json_objects(text: str) -> list[dict]:
     return out
 
 
-def _parse_json_array(text: str) -> list[dict]:
-    """Parse a JSON array of claim objects; tolerate fences and truncated LLM output."""
-    if not text or not str(text).strip():
-        return []
+def _strip_json_fence(text: str) -> str:
     text = text.strip()
     if text.startswith("```"):
         text = re.sub(r"^```(?:json)?\s*", "", text)
         text = re.sub(r"\s*```$", "", text)
-    start = text.find("[")
-    if start < 0:
-        # Model may have returned a single object
-        if "{" in text:
-            return _salvage_json_objects(text)
-        return []
-    end = text.rfind("]")
-    blob = text[start : end + 1] if end > start else text[start:]
-    try:
-        data = json.loads(blob)
-    except json.JSONDecodeError:
-        salvaged = _salvage_json_objects(text[start:])
-        if salvaged:
-            print(
-                f"  warn: truncated/invalid JSON; salvaged {len(salvaged)} object(s)",
-                file=sys.stderr,
-            )
-        return salvaged
+    return text.strip()
+
+
+def _is_subsection_object(item: dict) -> bool:
+    """A subsection wrapper, not an atomic claim."""
+    if isinstance(item.get("lead"), dict):
+        return True
+    children = item.get("claims")
+    if children is None:
+        children = item.get("children")
+    return isinstance(children, list) and not str(item.get("claim") or "").strip()
+
+
+def _append_subsection(
+    out: list[tuple[dict, int | None]], item: dict
+) -> None:
+    """Append a lead and its supporting claims. Parent indexes point into ``out``."""
+    lead = item.get("lead") if isinstance(item.get("lead"), dict) else None
+    children = item.get("claims")
+    if children is None:
+        children = item.get("children")
+    if not isinstance(children, list):
+        children = []
+    lead_text = plain_text(lead.get("claim") or "") if lead else ""
+    lead_index: int | None = None
+    if lead is not None:
+        lead_index = len(out)
+        out.append((lead, None))
+    for child in children:
+        if not isinstance(child, dict):
+            continue
+        child_text = plain_text(child.get("claim") or "")
+        if lead_text and child_text == lead_text:
+            continue
+        if lead_index is None:
+            lead_index = len(out)
+            out.append((child, None))
+            continue
+        out.append((child, lead_index))
+
+
+def _pairs_from_claim_list(items: list[dict]) -> list[tuple[dict, int | None]]:
+    """Flat claims. Honor parent_claim_id when it names another claim in the list."""
+    model_index: dict[str, int] = {}
+    for index, raw in enumerate(items):
+        model_id = str(raw.get("claim_id") or "").strip()
+        if model_id and model_id not in model_index:
+            model_index[model_id] = index
+    pairs: list[tuple[dict, int | None]] = []
+    for index, raw in enumerate(items):
+        parent = str(raw.get("parent_claim_id") or raw.get("parentClaimId") or "").strip()
+        parent_index = model_index.get(parent)
+        if parent_index is None or parent_index == index:
+            parent_index = None
+        pairs.append((raw, parent_index))
+    return pairs
+
+
+def _pairs_from_payload(data: Any) -> list[tuple[dict, int | None]]:
+    """Expand a parsed JSON value into (claim, parent index) pairs."""
     if isinstance(data, dict):
-        return [data]
-    if not isinstance(data, list):
+        subsections = data.get("subsections")
+        if isinstance(subsections, list):
+            out: list[tuple[dict, int | None]] = []
+            for item in subsections:
+                if isinstance(item, dict) and _is_subsection_object(item):
+                    _append_subsection(out, item)
+                elif isinstance(item, dict):
+                    out.append((item, None))
+            return out
+        if _is_subsection_object(data):
+            out = []
+            _append_subsection(out, data)
+            return out
+        return [(data, None)]
+    if isinstance(data, list):
+        items = [item for item in data if isinstance(item, dict)]
+        if any(_is_subsection_object(item) for item in items):
+            out = []
+            for item in items:
+                if _is_subsection_object(item):
+                    _append_subsection(out, item)
+                else:
+                    out.append((item, None))
+            return out
+        return _pairs_from_claim_list(items)
+    return []
+
+
+def _load_extract_json(text: str) -> Any | None:
+    """Parse the outermost JSON object or array, or None when it is truncated."""
+    if not text or not str(text).strip():
+        return None
+    cleaned = _strip_json_fence(text)
+    start_candidates = [pos for pos in (cleaned.find("{"), cleaned.find("[")) if pos >= 0]
+    if not start_candidates:
+        return None
+    start = min(start_candidates)
+    opener = cleaned[start]
+    closer = "}" if opener == "{" else "]"
+    end = cleaned.rfind(closer)
+    blob = cleaned[start : end + 1] if end > start else cleaned[start:]
+    try:
+        return json.loads(blob)
+    except json.JSONDecodeError:
+        return None
+
+
+def _parse_extracted_claims(text: str) -> list[tuple[dict, int | None]]:
+    """Parse subsection or flat claim JSON into (raw claim, parent index) pairs.
+
+    Parent index is an index into the returned list. A flat array still works.
+    Truncated model output falls back to whatever complete objects can be salvaged.
+    """
+    if not text or not str(text).strip():
         return []
-    return [x for x in data if isinstance(x, dict)]
+    data = _load_extract_json(text)
+    if data is not None:
+        return _pairs_from_payload(data)
+    salvaged = _salvage_json_objects(_strip_json_fence(text))
+    if salvaged:
+        print(
+            f"  warn: truncated/invalid JSON; salvaged {len(salvaged)} object(s)",
+            file=sys.stderr,
+        )
+    if any(_is_subsection_object(item) for item in salvaged):
+        return _pairs_from_payload(salvaged)
+    return _pairs_from_claim_list(salvaged)
+
+
+def renumber_claims(batch: list[dict], start_id: int) -> tuple[list[dict], int]:
+    """Assign fresh claim ids and keep parent_claim_id pointing inside the batch."""
+    numbered: list[dict] = []
+    id_map: dict[str, str] = {}
+    next_id = start_id
+    for raw in batch:
+        raw = dict(raw)
+        old_id = str(raw.get("claim_id") or "").strip()
+        new_id = f"C{next_id:04d}"
+        next_id += 1
+        if old_id:
+            id_map[old_id] = new_id
+        raw["claim_id"] = new_id
+        numbered.append(raw)
+    for raw in numbered:
+        parent = str(raw.get("parent_claim_id") or "").strip()
+        mapped = id_map.get(parent, "")
+        if mapped and mapped != raw["claim_id"]:
+            raw["parent_claim_id"] = mapped
+        else:
+            raw.pop("parent_claim_id", None)
+    return numbered, next_id
 
 
 def _normalize_claim(
@@ -276,6 +402,10 @@ def _normalize_claim(
             llm_citations=raw.get("citations") or [],
             chunk_citations=chunk.citations,
             reference_map=chunk.citation_refs,
+            inline_links=chunk.inline_links or extract_inline_links(chunk.text),
+            chunk_start_line=chunk.start_line,
+            raw_start_line=start,
+            raw_end_line=max(start, end),
         ),
     }
 
@@ -350,7 +480,15 @@ def heuristic_extract(chunk: Chunk, start_id: int) -> list[dict]:
         n += 1
         if len(claims) >= 8:
             break
-    return [c for c in claims if c]
+    claims = [c for c in claims if c]
+    # First claim of each group of four states that subsection.
+    for index, claim in enumerate(claims):
+        slot = index % 4
+        if slot == 0:
+            claim.pop("parent_claim_id", None)
+        else:
+            claim["parent_claim_id"] = claims[index - slot]["claim_id"]
+    return claims
 
 
 def extract_chunk_llm(
@@ -371,25 +509,40 @@ def extract_chunk_llm(
         )
         return []
     try:
-        raw_claims = _parse_json_array(text or "")
+        parsed = _parse_extracted_claims(text or "")
     except Exception as exc:
         print(
             f"  warn: JSON parse failed for {chunk.chunk_id}: {exc}",
             file=sys.stderr,
         )
         return []
-    out: list[dict] = []
+    staged: list[tuple[dict | None, int | None]] = []
     n = start_id
-    for raw in raw_claims:
-        c = _normalize_claim(
+    for raw, parent_index in parsed:
+        claim_id = f"C{n:04d}"
+        normalized = _normalize_claim(
             raw,
-            claim_id=f"C{n:04d}",
+            claim_id=claim_id,
             chunk=chunk,
             require_raw_excerpt=require_raw_excerpt,
         )
-        if c:
-            out.append(c)
+        if normalized:
             n += 1
+        staged.append((normalized, parent_index))
+    index_to_id = {
+        index: claim["claim_id"]
+        for index, (claim, _parent) in enumerate(staged)
+        if claim
+    }
+    out: list[dict] = []
+    for claim, parent_index in staged:
+        if not claim:
+            continue
+        if parent_index is not None:
+            parent_id = index_to_id.get(parent_index, "")
+            if parent_id and parent_id != claim["claim_id"]:
+                claim["parent_claim_id"] = parent_id
+        out.append(claim)
     return out
 
 
@@ -524,12 +677,8 @@ def extract_all(
             )
             n = _max_claim_counter(claims) + 1
             for ch in salvage:
-                for raw in heuristic_extract(ch, n):
-                    raw = dict(raw)
-                    raw.pop("claim_id", None)
-                    raw["claim_id"] = f"C{n:04d}"
-                    n += 1
-                    claims.append(raw)
+                batch, n = renumber_claims(heuristic_extract(ch, n), n)
+                claims.extend(batch)
             return _finalize(claims, issues)
         if not claims:
             print(
@@ -554,13 +703,8 @@ def extract_all(
     def _commit_chunk(cid: str, batch: list[dict]) -> list[dict]:
         """Assign ids, append claims + done marker; return numbered batch."""
         nonlocal claim_counter
-        numbered: list[dict] = []
         with write_lock:
-            for raw in batch:
-                raw = dict(raw)
-                raw["claim_id"] = f"C{claim_counter:04d}"
-                claim_counter += 1
-                numbered.append(raw)
+            numbered, claim_counter = renumber_claims(batch, claim_counter)
             with out_path.open("a", encoding="utf-8") as cf:
                 for c in numbered:
                     cf.write(json.dumps(c, ensure_ascii=False) + "\n")
@@ -588,8 +732,6 @@ def extract_all(
         finished = already_n
         for chunk in pending:
             batch = heuristic_extract(chunk, 1)
-            for b in batch:
-                b.pop("claim_id", None)
             numbered = _commit_chunk(chunk.chunk_id, batch)
             finished += 1
             _progress_bar(
@@ -670,13 +812,9 @@ def extract_all(
         except Exception as exc:
             batch = []
             reason = f"extractor error: {exc}"[:240]
-        for b in batch:
-            b.pop("claim_id", None)
         if batch:
             return ch.chunk_id, batch, reason
         salvaged = heuristic_extract(ch, 1)
-        for b in salvaged:
-            b.pop("claim_id", None)
         if salvaged:
             note = reason or "empty or unparseable extractor response"
             return (

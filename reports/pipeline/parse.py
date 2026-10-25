@@ -7,7 +7,7 @@ import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from .citations import extract_citations, extract_reference_map
+from .citations import extract_citations, extract_inline_links, extract_reference_map
 
 
 QUERY_HEADING_RE = re.compile(
@@ -15,6 +15,31 @@ QUERY_HEADING_RE = re.compile(
 )
 MODEL_HEADING_RE = re.compile(r"^#####\s+(.+?)\s*$")
 LANG_HEADING_RE = re.compile(r"^###\s+(.+?)\s*$")
+# Fallback when exploration.md has no seed catalogue. Scan languages beyond
+# the original Spanish / French / Chinese set (Turkish, Polish, …) belong
+# here so their sections are not parsed as English.
+_KNOWN_LANGUAGE_HEADINGS = frozenset(
+    {
+        "arabic",
+        "chinese",
+        "english",
+        "french",
+        "german",
+        "hindi",
+        "indonesian",
+        "italian",
+        "japanese",
+        "korean",
+        "mandarin chinese",
+        "polish",
+        "portuguese",
+        "russian",
+        "simplified chinese",
+        "spanish",
+        "traditional chinese",
+        "turkish",
+    }
+)
 FAILED_RE = re.compile(
     r"retrieval failed|request failed|error calling|no content returned",
     re.I,
@@ -37,6 +62,9 @@ class Chunk:
     # Numbered reference markers ("[9]") mapped to their source string, so a
     # claim can inherit only the citations its own excerpt points at.
     citation_refs: dict[str, str] = field(default_factory=dict)
+    # Inline ``[Label](https://...)`` links with their source line, uncapped.
+    # Used to put a link back on the claim that was rewritten from that line.
+    inline_links: list[dict[str, str | int]] = field(default_factory=list)
     strategy: str | None = None
 
 
@@ -62,6 +90,42 @@ def is_local_ollama_label(label: str | None) -> bool:
     return False
 
 
+def _declared_language_headings(lines: list[str]) -> set[str]:
+    """Language names this exploration actually used.
+
+    Seed-catalogue ``###`` headings and the ``_Languages:`` line are the
+    source of truth, so a language added on the scan form is recognized
+    even when it is not in the built-in list.
+    """
+    from .language import parse_languages_line
+
+    names = {name.lower() for name in parse_languages_line("\n".join(lines))}
+    in_seeds = False
+    for line in lines:
+        stripped = line.strip()
+        if stripped.lower().startswith("## reworded query seeds"):
+            in_seeds = True
+            continue
+        if in_seeds and stripped.startswith("## ") and not stripped.startswith("###"):
+            break
+        if in_seeds and stripped.startswith("### "):
+            name = stripped[4:].strip().lower()
+            if name:
+                names.add(name)
+    return names
+
+
+def _is_language_heading(name: str, declared: set[str]) -> bool:
+    key = (name or "").strip().lower()
+    if not key:
+        return False
+    return (
+        key in _KNOWN_LANGUAGE_HEADINGS
+        or key in declared
+        or name.strip().endswith("Chinese")
+    )
+
+
 def parse_exploration(
     path: Path,
     *,
@@ -73,30 +137,17 @@ def parse_exploration(
     lines = raw.splitlines()
 
     language: str | None = None
+    declared_languages = _declared_language_headings(lines)
     # Collect (line_idx, kind, payload)
     markers: list[tuple[int, str, object]] = []
     for i, line in enumerate(lines):
         lm = LANG_HEADING_RE.match(line)
         if lm and i > 0:
             # Language sections under "Detailed findings..." use ### English etc.
-            # Skip early ### under Reworded query seeds by requiring we have seen
-            # the detailed-findings section or a Query heading later.
+            # Only exact language names count, so a ### heading inside an answer
+            # does not start a new language group.
             language_candidate = lm.group(1).strip()
-            if language_candidate.lower() in {
-                "english",
-                "spanish",
-                "french",
-                "mandarin chinese",
-                "chinese",
-                "german",
-                "japanese",
-                "korean",
-                "portuguese",
-                "italian",
-                "arabic",
-                "hindi",
-                "russian",
-            } or language_candidate.endswith("Chinese"):
+            if _is_language_heading(language_candidate, declared_languages):
                 markers.append((i, "lang", language_candidate))
                 continue
         qm = QUERY_HEADING_RE.match(line)
@@ -154,6 +205,7 @@ def parse_exploration(
                     failed=failed,
                     citations=extract_citations(text),
                     citation_refs=extract_reference_map(text),
+                    inline_links=extract_inline_links(text),
                     strategy=qstrat,
                 )
             )
@@ -188,6 +240,7 @@ def parse_exploration(
                         failed=failed,
                         citations=extract_citations(part) or extract_citations(text),
                         citation_refs=reference_map,
+                        inline_links=extract_inline_links(part),
                         strategy=qstrat,
                     )
                 )
@@ -240,6 +293,9 @@ def load_chunks_manifest(path: Path) -> list[Chunk]:
             refs = row.get("citation_refs")
             if not isinstance(refs, dict):
                 refs = extract_reference_map(text)
+            links = row.get("inline_links")
+            if not isinstance(links, list):
+                links = extract_inline_links(text)
             chunks.append(
                 Chunk(
                     chunk_id=str(row.get("chunk_id") or ""),
@@ -254,6 +310,7 @@ def load_chunks_manifest(path: Path) -> list[Chunk]:
                     failed=bool(row.get("failed")),
                     citations=[str(c) for c in citations if str(c).strip()],
                     citation_refs={str(k): str(v) for k, v in refs.items() if v},
+                    inline_links=[item for item in links if isinstance(item, dict)],
                     strategy=(str(row["strategy"]).strip() if row.get("strategy") else None),
                 )
             )

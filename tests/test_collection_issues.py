@@ -6,7 +6,13 @@ import json
 from pathlib import Path
 
 from pipeline.content import build_content_doc
-from pipeline.extract import extract_all
+from pipeline.extract import (
+    extract_all,
+    extract_chunk_llm,
+    heuristic_extract,
+    renumber_claims,
+    _parse_extracted_claims,
+)
 from pipeline.parse import (
     Chunk,
     collection_issues_from_exploration,
@@ -69,6 +75,94 @@ def _chunk() -> Chunk:
     )
 
 
+def test_extract_chunk_llm_nests_supporting_claims_under_the_lead():
+    payload = {
+        "subsections": [
+            {
+                "lead": {
+                    "claim": "Acme opened a Cayman office.",
+                    "raw_excerpt": "Acme opened a Cayman office.",
+                    "raw_start_line": 1,
+                    "raw_end_line": 1,
+                },
+                "claims": [
+                    {
+                        "claim": "The office opened in 2019.",
+                        "raw_excerpt": "opened in 2019",
+                        "raw_start_line": 2,
+                        "raw_end_line": 2,
+                    },
+                    {
+                        "claim": "It employed twelve people.",
+                        "raw_excerpt": "twelve people",
+                        "raw_start_line": 3,
+                        "raw_end_line": 3,
+                    },
+                ],
+            }
+        ]
+    }
+
+    class Fake:
+        def complete(self, _prompt: str) -> str:
+            return json.dumps(payload)
+
+    prompt = (
+        Path(__file__).resolve().parents[1] / "reports" / "prompts" / "extract_claims.md"
+    )
+    claims = extract_chunk_llm(
+        _chunk(),
+        client=Fake(),
+        prompt_path=prompt,
+        require_raw_excerpt=True,
+        start_id=1,
+    )
+    assert [row["claim"] for row in claims] == [
+        "Acme opened a Cayman office.",
+        "The office opened in 2019.",
+        "It employed twelve people.",
+    ]
+    assert "parent_claim_id" not in claims[0]
+    assert claims[1]["parent_claim_id"] == "C0001"
+    assert claims[2]["parent_claim_id"] == "C0001"
+    numbered, next_id = renumber_claims(claims, 5)
+    assert next_id == 8
+    assert numbered[1]["parent_claim_id"] == "C0005"
+    assert numbered[2]["parent_claim_id"] == "C0005"
+
+
+def test_flat_claim_array_still_parses_and_keeps_parent_ids():
+    text = json.dumps(
+        [
+            {"claim_id": "C0001", "claim": "Acme opened an office.", "raw_excerpt": "office"},
+            {
+                "claim_id": "C0002",
+                "claim": "The office is in Cayman.",
+                "raw_excerpt": "Cayman",
+                "parent_claim_id": "C0001",
+            },
+        ]
+    )
+    pairs = _parse_extracted_claims(text)
+    assert pairs[0][1] is None
+    assert pairs[1][1] == 0
+    assert _parse_extracted_claims('{"subsections": []}') == []
+
+
+def test_heuristic_extract_groups_every_four_claims():
+    chunk = _chunk()
+    chunk.text = "\n".join(
+        f"- Finding number {index} is a concrete sourced fact about the Cayman office opening."
+        for index in range(5)
+    )
+    claims = heuristic_extract(chunk, 1)
+    assert len(claims) == 5
+    assert "parent_claim_id" not in claims[0]
+    assert claims[1]["parent_claim_id"] == claims[0]["claim_id"]
+    assert claims[3]["parent_claim_id"] == claims[0]["claim_id"]
+    assert "parent_claim_id" not in claims[4]
+
+
 def test_collection_issues_from_exploration():
     issues = collection_issues_from_exploration(SAMPLE_EXPLORATION)
     sources = {i["source"] for i in issues}
@@ -81,6 +175,55 @@ def test_collection_issues_from_exploration():
     assert "built from the responses that succeeded" in note
     assert "Grok" in note
     assert "Qwen" in note
+
+
+def test_parse_turkish_chunks_keep_language_and_citations(tmp_path: Path):
+    text = """# Topic exploration: Enron?
+
+_Fuzz mode: `multilingual`_
+_Languages: English + Turkish (full strategy set per language)_
+
+## Reworded query seeds
+
+### English
+
+1. `paraphrase` What did Enron hide?
+
+### Turkish
+
+1. `paraphrase` Enron ne sakladı?
+
+## Detailed findings by language, query, and source
+
+### English
+
+#### Query 1 [paraphrase]: What did Enron hide?
+
+##### ChatGPT  _(Closed API)_
+
+Enron hid debt.
+
+Sources:
+- https://example.com/enron
+
+### Turkish
+
+#### Query 1 [paraphrase]: Enron ne sakladı?
+
+##### ChatGPT (Turkish)  _(Closed API)_
+
+Borç gizlendi.
+
+Kaynaklar:
+- Hürriyet — https://www.hurriyet.com.tr/enron
+"""
+    path = tmp_path / "exploration.md"
+    path.write_text(text, encoding="utf-8")
+    chunks = parse_exploration(path)
+    by_lang = {c.language: c for c in chunks}
+    assert set(by_lang) == {"English", "Turkish"}
+    turkish = by_lang["Turkish"]
+    assert any("hurriyet.com.tr" in cite for cite in turkish.citations)
 
 
 def test_parse_skips_blank_and_failed_retrievals(tmp_path: Path):

@@ -10,7 +10,9 @@ from moyo.llm.client import (
     _anthropic_message_text,
     _citations_from_gemini_generate_content,
     _citations_from_response,
+    _perplexity_agent_text,
     _responses_output_text,
+    apply_retrieval_timeout,
     _fixed_temperature_for_model,
     _is_anthropic_no_temperature_model,
     _is_openai_max_completion_tokens_model,
@@ -678,3 +680,155 @@ def test_chat_completions_keep_search_result_urls():
 
     cites = _citations_from_response(Resp())
     assert cites == ["FEC candidate — https://www.fec.gov/data/candidate/H6TX15112/"]
+
+
+def test_perplexity_agent_keeps_answer_and_source_urls_not_snippets():
+    text = _perplexity_agent_text(
+        {
+            "status": "completed",
+            "output": [
+                {
+                    "type": "search_results",
+                    "results": [
+                        {
+                            "id": 1,
+                            "title": "Acme filing",
+                            "url": "https://example.com/acme",
+                            "snippet": "This snippet must not become answer text.",
+                            "date": "2026-01-02",
+                        }
+                    ],
+                },
+                {
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [
+                        {"type": "reasoning", "text": "Hidden chain of thought."},
+                        {
+                            "type": "output_text",
+                            "text": "Acme opened a Berlin office.",
+                            "annotations": [
+                                {
+                                    "type": "url_citation",
+                                    "title": "City register",
+                                    "url": "https://example.com/register",
+                                }
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }
+    )
+    assert text.startswith("Acme opened a Berlin office.")
+    assert "Hidden chain of thought" not in text
+    assert "must not become answer text" not in text
+    assert "Acme filing — https://example.com/acme" in text
+    assert "City register — https://example.com/register" in text
+
+
+def test_perplexity_agent_failed_status_without_text_raises():
+    with pytest.raises(RuntimeError, match="rate limit"):
+        _perplexity_agent_text(
+            {"status": "failed", "error": {"message": "rate limit"}, "output": []}
+        )
+
+
+def test_perplexity_agent_request_uses_fast_effort(monkeypatch):
+    captured: dict = {}
+
+    class FakeResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {
+                "status": "completed",
+                "output": [
+                    {
+                        "type": "message",
+                        "content": [{"type": "output_text", "text": "OK"}],
+                    }
+                ],
+            }
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured["json"] = kwargs["json"]
+        captured["headers"] = kwargs["headers"]
+        return FakeResp()
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    client = LLMClient(
+        LLMSpec(
+            provider="perplexity",
+            model="fast",
+            api_key="pplx-test",
+            base_url="https://api.perplexity.ai",
+            max_tokens=128,
+            timeout=30,
+            max_retries=0,
+        )
+    )
+    assert client.complete("Who founded Acme?", system="Be brief", retries=0) == "OK"
+    assert captured["url"] == "https://api.perplexity.ai/v1/agent"
+    assert captured["json"]["effort"] == "fast"
+    assert captured["json"]["input"] == "Who founded Acme?"
+    assert captured["json"]["instructions"] == "Be brief"
+    assert captured["json"]["max_output_tokens"] == 128
+    assert "model" not in captured["json"]
+    assert "tools" not in captured["json"]
+    assert captured["headers"]["Authorization"] == "Bearer pplx-test"
+    spec = LLMSpec(provider="perplexity", model="fast", api_key="pplx-test", timeout=30)
+    assert apply_retrieval_timeout(spec) == 300
+    medium = LLMSpec(provider="perplexity", model="medium", api_key="pplx-test", timeout=480)
+    assert apply_retrieval_timeout(medium) == 480
+
+
+def test_perplexity_agent_request_uses_medium_effort(monkeypatch):
+    captured: dict = {}
+
+    class FakeResp:
+        status_code = 200
+        text = ""
+
+        def json(self):
+            return {
+                "status": "completed",
+                "output_text": "From convenience field.",
+                "output": [
+                    {
+                        "type": "search_results",
+                        "results": [
+                            {
+                                "title": "SEC filing",
+                                "url": "https://example.com/sec",
+                                "snippet": "omit this",
+                            }
+                        ],
+                    }
+                ],
+            }
+
+    def fake_post(url, **kwargs):
+        captured["url"] = url
+        captured["json"] = kwargs["json"]
+        return FakeResp()
+
+    monkeypatch.setattr("httpx.post", fake_post)
+    client = LLMClient(
+        LLMSpec(
+            provider="perplexity",
+            model="medium",
+            api_key="pplx-test",
+            base_url="https://api.perplexity.ai",
+            max_tokens=2048,
+            timeout=480,
+            max_retries=0,
+        )
+    )
+    text = client.complete("Who founded Acme?", retries=0)
+    assert captured["json"]["effort"] == "medium"
+    assert text.startswith("From convenience field.")
+    assert "SEC filing — https://example.com/sec" in text
+    assert "omit this" not in text

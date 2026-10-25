@@ -1048,10 +1048,11 @@ def test_moyomap_extract_keeps_claims_when_grouping_fails(tmp_path: Path, monkey
     assert "edges" not in layout
     assert layout.get("theme_filtered") is not True
     by_id = {node["id"]: node for node in layout["nodes"]}
-    assert by_id["section:0"]["title"] == "Acme"
-    assert by_id["section:0"]["parent"] == "root"
-    assert by_id["C0001"]["parent"] == "section:0"
-    assert by_id["C0002"]["parent"] == "section:0"
+    assert not any(node.get("kind") == "section" for node in layout["nodes"])
+    assert by_id["C0001"]["parent"] == "root"
+    assert by_id["C0001"]["depth"] == 1
+    assert by_id["C0002"]["parent"] == "root"
+    assert by_id["C0002"]["depth"] == 1
 
 
 def test_moyomap_organize_applies_document_graph(tmp_path: Path, monkeypatch):

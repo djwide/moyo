@@ -13,6 +13,7 @@ from moyo.publicside.gatherpublicsources.explorer import (
     _retrieve_jobs_async,
     _run_coro,
     clear_provider_health_cache,
+    preserve_source_citations,
     probe_llm,
     record_retrieval_health,
     scheduler_provider_key,
@@ -288,3 +289,14 @@ def test_explore_topic_rewords_before_starting_retrieval(monkeypatch):
     )
     assert order[:2] == ["reword", "retrieve"]
     assert result.seeds == ["seed-a"]
+
+
+def test_translation_keeps_turkish_source_list():
+    original = (
+        "Oy geçti.\n\n"
+        "Kaynaklar:\n"
+        "- Hürriyet — https://www.hurriyet.com.tr/gundem/vote\n"
+    )
+    english = preserve_source_citations("The vote passed.", original)
+    assert "https://www.hurriyet.com.tr/gundem/vote" in english
+    assert english.startswith("The vote passed.")

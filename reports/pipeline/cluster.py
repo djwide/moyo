@@ -466,6 +466,62 @@ def group_claim_ids_with_ollama(
     return out
 
 
+def _member_parent_ids(members: list[dict]) -> list[str]:
+    """Every parent id named by a member, in first-seen order."""
+    found: list[str] = []
+    for claim in members:
+        raw: list[str] = []
+        one = str(claim.get("parent_claim_id") or "").strip()
+        if one:
+            raw.append(one)
+        extra = claim.get("parent_claim_ids")
+        if isinstance(extra, list):
+            raw.extend(str(item).strip() for item in extra if str(item).strip())
+        for parent in raw:
+            if parent not in found:
+                found.append(parent)
+    return found
+
+
+def remap_parent_claim_ids(claims: list[dict]) -> None:
+    """Point parent_claim_id at survivor ids after claims are merged.
+
+    A link is dropped when the parent collapsed into the same claim, when the
+    parent id is not a survivor, or when members name more than one parent.
+    """
+    id_to_survivor: dict[str, str] = {}
+    for claim in claims:
+        survivor = str(claim.get("claim_id") or "").strip()
+        if not survivor:
+            continue
+        id_to_survivor[survivor] = survivor
+        for member_id in claim.get("merged_from") or []:
+            member = str(member_id or "").strip()
+            if member:
+                id_to_survivor[member] = survivor
+    for claim in claims:
+        survivor = str(claim.get("claim_id") or "").strip()
+        raw_parents: list[str] = []
+        extra = claim.get("parent_claim_ids")
+        if isinstance(extra, list):
+            raw_parents.extend(str(item).strip() for item in extra if str(item).strip())
+        one = str(claim.get("parent_claim_id") or "").strip()
+        if one and one not in raw_parents:
+            raw_parents.append(one)
+        remapped: list[str] = []
+        for parent in raw_parents:
+            if parent not in id_to_survivor:
+                continue
+            target = id_to_survivor[parent]
+            if target and target != survivor and target not in remapped:
+                remapped.append(target)
+        if len(remapped) == 1:
+            claim["parent_claim_id"] = remapped[0]
+        else:
+            claim.pop("parent_claim_id", None)
+        claim.pop("parent_claim_ids", None)
+
+
 def merge_claim_group(
     members: list[dict],
     *,
@@ -485,9 +541,12 @@ def merge_claim_group(
     n_models = max(1, len(models))
     cites = _merge_citations(members)
 
+    parent_ids = _member_parent_ids(members)
     if len(members) == 1:
         c = dict(members[0])
         text = str(c.get("claim") or "")
+        if parent_ids:
+            c["parent_claim_ids"] = parent_ids
         c["source_models"] = models
         c["source_model"] = models[0] if models else c.get("source_model") or "unknown"
         c["citations"] = cites
@@ -514,6 +573,8 @@ def merge_claim_group(
     rep = max(members, key=_rep_rank)
     merged = dict(rep)
     text = str(merged.get("claim") or "")
+    if parent_ids:
+        merged["parent_claim_ids"] = parent_ids
 
     merged["member_scores"] = member_scores
     merged["sensitivity"] = max(_int_score(c, "sensitivity") for c in members)
@@ -746,4 +807,6 @@ def cluster_claims(
         )
 
     out = collapsed if collapse else annotated
+    if collapse:
+        remap_parent_claim_ids(out)
     return out, clusters

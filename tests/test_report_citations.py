@@ -2,6 +2,9 @@ from pathlib import Path
 
 from pipeline.citations import (
     citation_entry,
+    citation_match_keys,
+    extract_citations,
+    extract_inline_links,
     extract_reference_map,
     resolve_claim_citations,
 )
@@ -118,6 +121,108 @@ def test_numbered_marker_still_resolves_when_excerpt_contains_it():
     assert citations == [
         "House Clerk — https://disclosures-clerk.house.gov/public_disc/financial-pdfs/2024/10056131.pdf"
     ]
+
+
+_HAMILTON_URL = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/ABC"
+_HELLES_URL = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/OTHER"
+_INLINE_CHUNK = """#### 11. Initial Parity of Opposing Forces
+* **Claim:** Sir Ian Hamilton launched the expedition with five divisions against a roughly equivalent Ottoman force, violating standard military doctrine. [Established Record] [NZ History](%s)
+* **Passage/Citation:** *NZ History (Evacuation)*: "Essentially, the Allies did not have enough men."
+
+#### 14. 9th Ottoman Division
+* **Claim:** Colonel Halil Sami Bey's 9th Division held Southern Helles beaches against the British landing. [Established Record] [1914-1918 Online](%s)
+""" % (
+    _HAMILTON_URL,
+    _HELLES_URL,
+)
+
+
+def test_inline_markdown_link_survives_rewritten_excerpt():
+    links = extract_inline_links(_INLINE_CHUNK)
+    citations = resolve_claim_citations(
+        claim=(
+            "Sir Ian Hamilton launched the Gallipoli expedition with five divisions "
+            "against a roughly equivalent Ottoman force."
+        ),
+        excerpt=(
+            "Sir Ian Hamilton launched the Gallipoli expedition with five divisions "
+            "against a roughly equivalent Ottoman force."
+        ),
+        llm_citations=["NZ History"],
+        inline_links=links,
+    )
+    assert citations == [f"NZ History — {_HAMILTON_URL}"]
+
+
+def test_inline_markdown_link_stays_on_its_own_line():
+    links = extract_inline_links(_INLINE_CHUNK)
+    citations = resolve_claim_citations(
+        claim=(
+            "Colonel Halil Sami Bey's 9th Division held the beaches at Southern "
+            "Helles against the British landing."
+        ),
+        excerpt=(
+            "Colonel Halil Sami Bey's 9th Division held the beaches at Southern "
+            "Helles against the British landing."
+        ),
+        inline_links=links,
+    )
+    assert citations == [f"1914-1918 Online — {_HELLES_URL}"]
+
+
+def test_grounding_redirect_does_not_match_by_host():
+    citations = resolve_claim_citations(
+        claim="Google published a note about the campaign.",
+        excerpt="Google published a note about the campaign.",
+        chunk_citations=[f"NZ History — {_HAMILTON_URL}"],
+    )
+    assert citations == []
+
+
+def test_turkish_kaynaklar_heading_is_a_citation_section():
+    text = """
+Oy çokluğuyla kabul edildi.
+
+Kaynaklar:
+- Hürriyet — https://www.hurriyet.com.tr/gundem/vote
+"""
+    citations = extract_citations(text)
+    assert citations[0] == "Hürriyet — https://www.hurriyet.com.tr/gundem/vote"
+
+
+def test_accented_outlet_matches_ascii_host():
+    assert "hurriyet" in citation_match_keys("https://www.hurriyet.com.tr/gundem/vote")
+    citations = resolve_claim_citations(
+        claim="Hürriyet reported that the vote passed.",
+        excerpt="Hürriyet reported that the vote passed.",
+        chunk_citations=["https://www.hurriyet.com.tr/gundem/vote"],
+    )
+    assert citations == ["https://www.hurriyet.com.tr/gundem/vote"]
+
+
+def test_translated_claim_keeps_link_on_the_turkish_source_line():
+    chunk = "Hamilton beş tümenle seferi başlattı. [Hürriyet](https://www.hurriyet.com.tr/gundem/vote)\n"
+    links = extract_inline_links(chunk)
+    citations = resolve_claim_citations(
+        claim="Hurriyet reported that Hamilton launched the expedition with five divisions.",
+        excerpt="Hurriyet reported that Hamilton launched the expedition with five divisions.",
+        inline_links=links,
+    )
+    assert citations == ["Hürriyet — https://www.hurriyet.com.tr/gundem/vote"]
+
+
+def test_foreign_line_span_keeps_its_link_without_shared_words():
+    chunk = "Beş tümenle sefer başladı. [AA](https://www.aa.com.tr/tr/gundem/vote)\n"
+    links = extract_inline_links(chunk)
+    citations = resolve_claim_citations(
+        claim="The expedition began with five divisions.",
+        excerpt="The expedition began with five divisions.",
+        inline_links=links,
+        chunk_start_line=10,
+        raw_start_line=10,
+        raw_end_line=10,
+    )
+    assert citations == ["AA — https://www.aa.com.tr/tr/gundem/vote"]
 
 
 def test_excerpt_url_is_kept():

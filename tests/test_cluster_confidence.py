@@ -9,6 +9,7 @@ from pipeline.cluster import (
     confidence_from_models,
     has_exact_number,
     merge_claim_group,
+    remap_parent_claim_ids,
     specificity_with_numbers,
     _parse_groups_payload,
 )
@@ -159,6 +160,67 @@ def test_dedupe_findings_by_group_keeps_one_per_cluster() -> None:
     ]
     out = dedupe_findings_by_group(findings)
     assert [f["claim_id"] for f in out] == ["C2", "C3"]
+
+
+def test_cluster_remaps_subsection_parents_onto_survivors() -> None:
+    lead = _claim("C1", text="Acme opened an office in 2019", model="Gemini")
+    lead_para = _claim("C1b", text="Acme opened an office", model="Claude")
+    child = _claim("C2", text="The office is in Cayman", model="Gemini")
+    child["parent_claim_id"] = "C1"
+    child_para = _claim(
+        "C2b",
+        text="The Cayman office opened in 2019",
+        model="Claude",
+        specificity=5,
+    )
+    child_para["parent_claim_id"] = "C1b"
+
+    def group_fn(_rows: list[dict]) -> list[list[str]]:
+        return [["C1", "C1b"], ["C2", "C2b"]]
+
+    out, _clusters = cluster_claims(
+        [lead, lead_para, child, child_para],
+        group_fn=group_fn,
+    )
+    by_id = {row["claim_id"]: row for row in out}
+    assert set(by_id) == {"C1", "C2b"}
+    assert not by_id["C1"].get("parent_claim_id")
+    assert by_id["C2b"]["parent_claim_id"] == "C1"
+    assert "parent_claim_ids" not in by_id["C2b"]
+
+
+def test_cluster_drops_parent_when_members_disagree_or_collapse_together() -> None:
+    lead = _claim("C1", text="Acme opened an office in 2019", model="Gemini")
+    other = _claim("C9", text="Payroll ran through a vendor in 2018", model="GPT")
+    child = _claim("C2", text="The office is in Cayman", model="Gemini")
+    child["parent_claim_id"] = "C1"
+    child_para = _claim(
+        "C2b",
+        text="The Cayman office opened in 2019",
+        model="Claude",
+        specificity=5,
+    )
+    child_para["parent_claim_id"] = "C9"
+    same_a = _claim("C4", text="Paid $10 in 2019", model="Gemini")
+    same_b = _claim("C5", text="Paid $10 in 2019", model="Claude")
+    same_b["parent_claim_id"] = "C4"
+
+    def group_fn(_rows: list[dict]) -> list[list[str]]:
+        return [["C2", "C2b"], ["C1"], ["C9"], ["C4", "C5"]]
+
+    out, _clusters = cluster_claims(
+        [lead, other, child, child_para, same_a, same_b],
+        group_fn=group_fn,
+    )
+    by_id = {row["claim_id"]: row for row in out}
+    child_survivor = by_id["C2b"]
+    assert not child_survivor.get("parent_claim_id")
+    collapsed = next(row for row in out if set(row.get("merged_from") or []) == {"C4", "C5"})
+    assert not collapsed.get("parent_claim_id")
+    # Direct remap also drops a parent that is not among the survivors.
+    orphan = {"claim_id": "C3", "parent_claim_ids": ["Cmissing"], "merged_from": ["C3"]}
+    remap_parent_claim_ids([orphan])
+    assert "parent_claim_id" not in orphan
 
 
 def test_merge_claim_group_direct() -> None:

@@ -238,13 +238,22 @@ def ensure_env_loaded() -> None:
 
 # --- Provider classification ------------------------------------------------
 # Used to group results in reports by "source of retrieval".
-CLOSED_API_PROVIDERS = {"openai", "anthropic"}
+CLOSED_API_PROVIDERS = {"openai", "anthropic", "perplexity"}
 OPEN_API_PROVIDERS = {"custom"}
 LOCAL_PROVIDERS = {"ollama", "echo"}
 
 _ENV_KEY_BY_PROVIDER = {
     "openai": "OPENAI_API_KEY",
     "anthropic": "ANTHROPIC_API_KEY",
+    "perplexity": "PERPLEXITY_API_KEY",
+}
+
+_PERPLEXITY_EFFORTS = {"fast", "low", "medium", "high", "xhigh"}
+_PERPLEXITY_SOURCE_ITEM_TYPES = {
+    "search_results",
+    "fetch_url_results",
+    "people_search_results",
+    "finance_results",
 }
 
 _DEFAULT_MODEL_BY_PROVIDER = {
@@ -765,6 +774,105 @@ def _with_provider_citations(content: str, response: Any) -> str:
     return _append_source_lines(content, _citations_from_response(response))
 
 
+def _perplexity_agent_url(base_url: Optional[str]) -> str:
+    raw = (base_url or "https://api.perplexity.ai").strip().rstrip("/")
+    if raw.endswith("/v1/agent"):
+        return raw
+    if raw.endswith("/v1"):
+        return f"{raw}/agent"
+    return f"{raw}/v1/agent"
+
+
+def _perplexity_effort(model: str) -> str:
+    name = (model or "").strip().lower()
+    if name in _PERPLEXITY_EFFORTS:
+        return name
+    return "fast"
+
+
+def _mapping_or_node(node: Any) -> Any:
+    if isinstance(node, dict):
+        return node
+    dump = getattr(node, "model_dump", None)
+    if callable(dump):
+        data = dump()
+        if isinstance(data, dict):
+            return data
+    return node
+
+
+def _perplexity_error_message(error: Any, status: str) -> str:
+    if isinstance(error, str) and error.strip():
+        return error.strip()
+    if isinstance(error, dict):
+        message = str(error.get("message") or error.get("code") or "").strip()
+        if message:
+            return message
+    if status:
+        return f"Perplexity agent status: {status}"
+    return "Perplexity agent returned no answer text."
+
+
+def _perplexity_agent_text(payload: Any) -> str:
+    """Visible answer plus title/URL sources from a Perplexity Agent API body.
+
+    Reads the ``message`` output item and source items (``search_results``,
+    fetched URLs, and any URL lists on finance results). Snippets, images, and
+    reasoning text are left out. A Sonar-shaped top-level ``citations`` /
+    ``search_results`` list is accepted too, in case a request is reformulated.
+    """
+    data = _mapping_or_node(payload)
+    if not isinstance(data, dict):
+        data = {}
+    status = str(_node_get(data, "status") or "").strip().lower()
+    parts: List[str] = []
+    citations: List[str] = []
+    seen: set[str] = set()
+    _extend_citations(citations, seen, _node_get(data, "citations"))
+    _extend_citations(citations, seen, _node_get(data, "search_results"))
+
+    for item in _node_get(data, "output") or []:
+        item_type = str(_node_get(item, "type") or "")
+        if item_type == "message":
+            content = _node_get(item, "content")
+            if isinstance(content, str) and content.strip():
+                parts.append(content.strip())
+                continue
+            for part in content or []:
+                part_type = str(_node_get(part, "type") or "").lower()
+                if part_type in {"reasoning", "thinking", "thought"}:
+                    continue
+                text = str(_node_get(part, "text") or "").strip()
+                if text and part_type in {"", "output_text", "text"}:
+                    parts.append(text)
+                _extend_citations(citations, seen, _node_get(part, "annotations"))
+            continue
+        if item_type not in _PERPLEXITY_SOURCE_ITEM_TYPES:
+            continue
+        _extend_citations(citations, seen, _node_get(item, "results"))
+        _extend_citations(citations, seen, _node_get(item, "contents"))
+        for result in _node_get(item, "results") or []:
+            _extend_citations(citations, seen, _node_get(result, "sources"))
+
+    text = "\n".join(part for part in parts if part).strip()
+    if not text:
+        fallback = _node_get(data, "output_text")
+        if isinstance(fallback, str):
+            text = fallback.strip()
+        elif isinstance(fallback, list):
+            text = "\n".join(str(part).strip() for part in fallback if str(part).strip()).strip()
+    text = _append_source_lines(text, citations)
+    if not text and status not in {"", "completed"}:
+        raise RuntimeError(_perplexity_error_message(_node_get(data, "error"), status))
+    return text
+
+
+class _HttpStatusError(RuntimeError):
+    def __init__(self, status_code: int, body: str):
+        super().__init__(f"Error code: {status_code} - {body[:500]}")
+        self.status_code = status_code
+
+
 def _is_fixed_temperature_error(exc: BaseException) -> bool:
     text = str(exc).lower()
     if "temperature" in text and (
@@ -819,9 +927,11 @@ class CompletionResult:
 class LLMSpec:
     """Description of a single LLM endpoint.
 
-    ``provider`` is one of ``openai``, ``anthropic``, ``ollama``, ``custom`` or
-    ``echo``. Missing ``model`` falls back to a per-provider default and missing
-    ``api_key`` is resolved from the conventional environment variable.
+    ``provider`` is one of ``openai``, ``anthropic``, ``perplexity``, ``ollama``,
+    ``custom`` or ``echo``. For Perplexity, ``model`` is an Agent API effort
+    (``fast`` by default). Missing ``model`` falls back to a per-provider
+    default and missing ``api_key`` is resolved from the conventional
+    environment variable.
     """
 
     provider: str
@@ -904,11 +1014,13 @@ def apply_retrieval_timeout(
     web_search: bool = False,
 ) -> int:
     """Resolve per-call timeout for retrieval fan-out."""
-    if web_search:
+    if web_search or (spec.provider or "").lower() == "perplexity":
+        # Perplexity's Agent API always searches; the checklist has no separate toggle.
         floor = RETRIEVAL_TIMEOUT_WEB_SEARCH
+        configured = int(getattr(spec, "timeout", 0) or 0)
         if override is not None:
-            return max(floor, int(override))
-        return floor
+            return max(floor, int(override), configured)
+        return max(floor, configured) if configured else floor
     if _is_reasoning_budget_model(spec.model, spec.base_url):
         configured = int(getattr(spec, "timeout", 0) or 0)
         floor = max(RETRIEVAL_TIMEOUT_REASONING, configured)
@@ -1036,6 +1148,11 @@ class LLMClient:
         try:
             if provider == "echo":
                 return "echo"
+            if provider == "perplexity":
+                if not (self.spec.api_key or "").strip():
+                    self._init_error = "Missing PERPLEXITY_API_KEY for Perplexity retrieval."
+                    return None
+                return "perplexity"
             if provider == "ollama":
                 # Reuse the stdlib-only Ollama client already in the codebase.
                 from moyo.publicside.barrierprobe.llm_fuzzer import OllamaClient
@@ -1334,6 +1451,13 @@ class LLMClient:
 
         web_search = bool(self.spec.web_search)
 
+        if provider == "perplexity":
+            return self._complete_perplexity(
+                prompt,
+                system=system,
+                max_tokens=max_tokens,
+            )
+
         if web_search and _uses_responses_web_search(provider, self.spec.base_url):
             return self._complete_via_responses(
                 prompt,
@@ -1518,6 +1642,53 @@ class LLMClient:
         return self._text_from_stored_response(
             response,
             lambda: _responses_output_text(response),
+        )
+
+    def _complete_perplexity(
+        self,
+        prompt: str,
+        *,
+        system: Optional[str],
+        max_tokens: int,
+    ) -> str:
+        """Perplexity Agent API (``POST /v1/agent``) at the spec's effort level.
+
+        ``fast`` is the Sonar / Sonar Pro replacement. Search is part of that
+        preset, so this does not send a separate tools array (that would replace
+        the preset). The answer is the message text; sources are appended from
+        ``search_results`` and citation annotations.
+        """
+        import httpx
+
+        body: Dict[str, Any] = {
+            "effort": _perplexity_effort(self.spec.model),
+            "input": prompt,
+            "max_output_tokens": max_tokens,
+            "stream": False,
+        }
+        if system:
+            body["instructions"] = system
+        url = _perplexity_agent_url(self.spec.base_url)
+        response = httpx.post(
+            url,
+            headers={
+                "Authorization": f"Bearer {self.spec.api_key}",
+                "Content-Type": "application/json",
+            },
+            json=body,
+            timeout=self._http_timeout(),
+        )
+        if response.status_code >= 400:
+            raise _HttpStatusError(response.status_code, response.text or "")
+        try:
+            payload = response.json()
+        except Exception as exc:
+            raise RuntimeError(
+                f"Perplexity agent returned a non-JSON body: {response.text[:300]}"
+            ) from exc
+        return self._text_from_stored_response(
+            payload,
+            lambda: _perplexity_agent_text(payload),
         )
 
     def _complete_gemini_with_web_search(

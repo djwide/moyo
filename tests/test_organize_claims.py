@@ -10,6 +10,8 @@ import pytest
 from reports.pipeline.documents import document_to_text
 from reports.pipeline.organize import (
     apply_document_graph,
+    balance_subsection_parents,
+    build_tree_layout,
     filter_claims_for_theme,
     layout_document_claims,
     organize_claims,
@@ -18,8 +20,11 @@ from reports.pipeline.organize import (
     parse_document_layout,
     parse_review_labels,
     parse_sections,
+    parse_subsection_layout,
     parse_theme_filter,
+    subsection_parents,
     suggest_review_labels,
+    target_first_layer_count,
     tree_claims,
 )
 
@@ -202,7 +207,7 @@ def test_apply_document_graph_keeps_claims_when_grouping_fails(tmp_path: Path):
     assert layout["review_labels"] == {}
 
 
-def test_apply_document_graph_writes_sections_tree_and_optional_labels(tmp_path: Path):
+def test_apply_document_graph_keeps_a_short_list_on_the_first_layer(tmp_path: Path):
     report = {
         "findings_all": [
             {"claim_id": "C0001", "claim": "Acme opened a Bank of China account."},
@@ -224,13 +229,7 @@ def test_apply_document_graph_writes_sections_tree_and_optional_labels(tmp_path:
                         ]
                     }
                 )
-            if "Nest extracted claims" in prompt or "parent_claim_id" in prompt:
-                return json.dumps(
-                    {"parents": [{"claim_id": "C0002", "parent_claim_id": "C0001"}]}
-                )
-            return json.dumps(
-                {"sections": [{"title": "Bank account", "claim_ids": ["C0001", "C0002"]}]}
-            )
+            raise AssertionError(prompt[:80])
 
     apply_document_graph(tmp_path, auto_label=False, client=Scripted())
     unlabeled = json.loads(path.read_text(encoding="utf-8"))
@@ -238,18 +237,12 @@ def test_apply_document_graph_writes_sections_tree_and_optional_labels(tmp_path:
     assert "sections" not in unlabeled
     layout = json.loads((tmp_path / "tree_layout.json").read_text(encoding="utf-8"))
     assert "edges" not in layout
+    assert not any(node.get("kind") == "section" for node in layout["nodes"])
     by_id = {node["id"]: node for node in layout["nodes"]}
-    assert by_id["section:0"] == {
-        "id": "section:0",
-        "kind": "section",
-        "title": "Bank account",
-        "parent": "root",
-        "depth": 1,
-    }
-    assert by_id["C0001"]["parent"] == "section:0"
-    assert by_id["C0001"]["depth"] == 2
-    assert by_id["C0002"]["parent"] == "C0001"
-    assert by_id["C0002"]["depth"] == 3
+    assert by_id["C0001"]["parent"] == "root"
+    assert by_id["C0001"]["depth"] == 1
+    assert by_id["C0002"]["parent"] == "root"
+    assert by_id["C0002"]["depth"] == 1
     assert by_id["C0003"]["parent"] == "root"
     assert by_id["C0003"]["depth"] == 1
     assert layout["review_labels"] == {}
@@ -335,9 +328,7 @@ def test_apply_document_graph_attach_mode_links_to_existing_nodes(tmp_path: Path
                 return json.dumps(
                     {"parents": [{"claim_id": "C0001", "parent_claim_id": "claim_office"}]}
                 )
-            return json.dumps(
-                {"sections": [{"title": "Treasury", "claim_ids": ["C0002", "C0003"]}]}
-            )
+            raise AssertionError(prompt[:80])
 
     apply_document_graph(
         tmp_path,
@@ -352,9 +343,11 @@ def test_apply_document_graph_attach_mode_links_to_existing_nodes(tmp_path: Path
     assert "section_bank" not in by_id
     assert by_id["C0001"]["parent"] == "claim_office"
     assert by_id["C0001"]["depth"] == 3
-    assert by_id["C0002"]["parent"] == "section:0"
-    assert by_id["C0003"]["parent"] == "section:0"
-    assert by_id["section:0"]["title"] == "Treasury"
+    assert by_id["C0002"]["parent"] == "root"
+    assert by_id["C0002"]["depth"] == 1
+    assert by_id["C0003"]["parent"] == "root"
+    assert by_id["C0003"]["depth"] == 1
+    assert not any(node.get("kind") == "section" for node in layout["nodes"])
     assert (
         place_find_more_claims(
             [{"claim_id": "C0001", "claim": "New fact."}],
@@ -409,15 +402,6 @@ def test_document_import_drops_off_theme_claims_before_layout(tmp_path: Path):
         def complete(self, prompt: str, **_kw: object) -> str:
             if "Keep claims that bear on one theme" in prompt:
                 return json.dumps({"keep": ["C0001", "C0002"], "drop": ["C0003"]})
-            if "Lay out claims" in prompt:
-                return json.dumps(
-                    {
-                        "sections": [
-                            {"title": "Bank account", "claim_ids": ["C0001", "C0002"]}
-                        ],
-                        "parents": [{"claim_id": "C0002", "parent_claim_id": "C0001"}],
-                    }
-                )
             raise AssertionError(prompt[:80])
 
     apply_document_graph(
@@ -434,11 +418,11 @@ def test_document_import_drops_off_theme_claims_before_layout(tmp_path: Path):
     assert layout["kept_claim_ids"] == ["C0001", "C0002"]
     by_id = {node["id"]: node for node in layout["nodes"]}
     assert "C0003" not in by_id
-    assert by_id["C0001"]["parent"] == "section:0"
-    assert by_id["C0001"]["depth"] == 2
-    assert by_id["C0002"]["parent"] == "C0001"
-    assert by_id["C0002"]["depth"] == 3
-    assert by_id["section:0"]["parent"] == "root"
+    assert by_id["C0001"]["parent"] == "root"
+    assert by_id["C0001"]["depth"] == 1
+    assert by_id["C0002"]["parent"] == "root"
+    assert by_id["C0002"]["depth"] == 1
+    assert not any(node.get("kind") == "section" for node in layout["nodes"])
 
 
 def test_document_import_fails_when_nothing_fits_the_theme(tmp_path: Path):
@@ -489,14 +473,6 @@ def test_document_import_attach_does_not_reparent_existing_nodes(tmp_path: Path)
                 return json.dumps(
                     {"parents": [{"claim_id": "C0001", "parent_claim_id": "claim_office"}]}
                 )
-            if "Lay out claims" in prompt:
-                assert "Banking" in prompt
-                return json.dumps(
-                    {
-                        "sections": [{"title": "Treasury", "claim_ids": ["C0002", "C0003"]}],
-                        "parents": [{"claim_id": "C0003", "parent_claim_id": "C0002"}],
-                    }
-                )
             raise AssertionError(prompt[:80])
 
     apply_document_graph(
@@ -513,9 +489,135 @@ def test_document_import_attach_does_not_reparent_existing_nodes(tmp_path: Path)
     assert "claim_office" not in by_id
     assert "section_bank" not in by_id
     assert by_id["C0001"]["parent"] == "claim_office"
-    assert by_id["C0002"]["parent"] == "section:0"
-    assert by_id["C0003"]["parent"] == "C0002"
-    assert by_id["C0003"]["depth"] == 3
+    assert by_id["C0002"]["parent"] == "root"
+    assert by_id["C0002"]["depth"] == 1
+    assert by_id["C0003"]["parent"] == "root"
+    assert by_id["C0003"]["depth"] == 1
+    assert not any(node.get("kind") == "section" for node in layout["nodes"])
+
+
+def _numbered_claims(count: int) -> list[dict[str, str]]:
+    return [
+        {"claim_id": f"C{index:04d}", "claim": f"Fact {index} about Acme."}
+        for index in range(1, count + 1)
+    ]
+
+
+def test_twenty_claims_make_five_first_layer_nodes():
+    claims = _numbered_claims(20)
+    assert target_first_layer_count(20) == 5
+    parents = balance_subsection_parents(claims, {})
+    layout = build_tree_layout(
+        topic="Acme",
+        claims=claims,
+        sections=[],
+        parents=parents,
+        labels={},
+    )
+    nodes = layout["nodes"]
+    assert not any(node.get("kind") == "section" for node in nodes)
+    claims_by_depth: dict[int, list[dict]] = {1: [], 2: []}
+    leads = {node["id"] for node in nodes if node["depth"] == 1}
+    assert len(leads) == 5
+    for node in nodes:
+        assert node["kind"] == "claim"
+        claims_by_depth.setdefault(node["depth"], []).append(node)
+        if node["depth"] == 1:
+            assert node["parent"] == "root"
+        else:
+            assert node["depth"] == 2
+            assert node["parent"] in leads
+            assert node["id"] not in leads
+    assert len(claims_by_depth[2]) == 15
+    assert set(parents) == {node["id"] for node in claims_by_depth[2]}
+
+
+def test_fewer_than_four_claims_stay_on_the_first_layer():
+    assert balance_subsection_parents(_numbered_claims(3), {"C0002": "C0001"}) == {}
+    assert target_first_layer_count(1) == 1
+    assert target_first_layer_count(3) == 3
+
+
+def test_grandchild_links_flatten_to_one_step():
+    claims = _numbered_claims(8)
+    chain = {f"C{index:04d}": f"C{index - 1:04d}" for index in range(2, 9)}
+    parents = balance_subsection_parents(claims, chain)
+    assert target_first_layer_count(8) == 2
+    leads = {claim["claim_id"] for claim in claims if claim["claim_id"] not in parents}
+    assert len(leads) == 2
+    assert parents["C0002"] == "C0001"
+    assert parents["C0003"] == "C0001"
+    assert parents["C0004"] == "C0001"
+    assert "C0005" not in parents
+    assert parents["C0006"] == "C0005"
+    assert parents["C0007"] == "C0005"
+    assert parents["C0008"] == "C0005"
+    assert all(parent not in parents for parent in parents.values())
+    assert set(parents.values()) <= leads
+
+
+def test_model_subsection_leads_are_kept_when_the_count_already_matches():
+    claims = _numbered_claims(8)
+    text = json.dumps(
+        {
+            "subsections": [
+                {"lead_claim_id": "C0004", "claim_ids": ["C0001", "C0002", "C0003", "C0004"]},
+                {"lead_claim_id": "C0008", "claim_ids": ["C0005", "C0006", "C0007", "C0008"]},
+            ]
+        }
+    )
+    known = {row["claim_id"] for row in claims}
+    parsed = parse_subsection_layout(text, known)
+    assert parsed is not None
+    parents = balance_subsection_parents(claims, parsed)
+    assert parents == {
+        "C0001": "C0004",
+        "C0002": "C0004",
+        "C0003": "C0004",
+        "C0005": "C0008",
+        "C0006": "C0008",
+        "C0007": "C0008",
+    }
+
+
+def test_subsection_layout_falls_back_when_the_model_fails(tmp_path: Path):
+    report = {"topic": "Acme", "findings_all": _numbered_claims(4)}
+    (tmp_path / "report_data.json").write_text(json.dumps(report), encoding="utf-8")
+
+    class Boom:
+        def complete(self, _prompt: str, **_kw: object) -> str:
+            raise RuntimeError("model down")
+
+    apply_document_graph(
+        tmp_path,
+        auto_label=False,
+        client=Boom(),
+        document_import=True,
+        theme="Acme",
+    )
+    layout = json.loads((tmp_path / "tree_layout.json").read_text(encoding="utf-8"))
+    assert not any(node.get("kind") == "section" for node in layout["nodes"])
+    leads = [node for node in layout["nodes"] if node["depth"] == 1]
+    children = [node for node in layout["nodes"] if node["depth"] == 2]
+    assert len(leads) == 1
+    assert len(children) == 3
+    assert {node["parent"] for node in children} == {leads[0]["id"]}
+
+
+def test_extracted_parent_hints_skip_the_subsection_model():
+    claims = _numbered_claims(4)
+    for row in claims[1:]:
+        row["parent_claim_id"] = "C0001"
+
+    class Boom:
+        def complete(self, _prompt: str, **_kw: object) -> str:
+            raise AssertionError("parent hints are already a subsection")
+
+    assert subsection_parents(claims, client=Boom()) == {
+        "C0002": "C0001",
+        "C0003": "C0001",
+        "C0004": "C0001",
+    }
 
 
 def test_filter_and_layout_helpers_fail_open_on_bad_json():

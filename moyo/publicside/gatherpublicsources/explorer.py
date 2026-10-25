@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 from urllib.parse import urlparse
 
+from moyo.citation_headings import CITATION_HEADING_ALTERNATION
 from moyo.llm.client import LLMClient
 from moyo.llm.registry import get_default_llm, get_retrieval_llms
 
@@ -465,6 +466,34 @@ def localize_text_for_report(text: str, fuzzer: Optional[Any] = None) -> str:
         return body
 
 
+def preserve_source_citations(english: str, original: str) -> str:
+    """Append citation entries from ``original`` that translation dropped.
+
+    Foreign answers often list sources under a translated heading (Kaynaklar,
+    Quellen, 出典). The English rendering must still carry those URLs.
+    """
+    body = (english or "").strip()
+    missing: List[str] = []
+    seen: set[str] = set()
+    for cite in _extract_citations(original):
+        key = cite.lower()
+        if key in seen:
+            continue
+        urls = [match.group(0).rstrip(".,);]") for match in _URL_RE.finditer(cite)]
+        if urls and all(url in body for url in urls):
+            continue
+        if not urls and cite.lower() in body.lower():
+            continue
+        seen.add(key)
+        missing.append(cite)
+    if not missing:
+        return body
+    lines = "\n".join(f"- {cite}" for cite in missing)
+    if body:
+        return f"{body}\n\nSources:\n{lines}"
+    return f"Sources:\n{lines}"
+
+
 def _localize_one_result(result: RetrievalResult, fuzzer: Any) -> None:
     """Translate one foreign-language result to English in place."""
     if not result.ok or not _is_foreign_language(result.language):
@@ -476,7 +505,7 @@ def _localize_one_result(result: RetrievalResult, fuzzer: Any) -> None:
         return
     if english and english != result.text.strip():
         result.original_text = result.text
-        result.text = english
+        result.text = preserve_source_citations(english, result.original_text)
 
 
 def _parallel_localize_results(
@@ -708,7 +737,10 @@ def retrieve(
             f"Please answer entirely in {language}. "
             "Provide all the factual information you can about the following query. "
             "Be specific and comprehensive; prefer concrete facts, names, dates and "
-            "figures. Use short paragraphs or bullet points.\n\n"
+            "figures. Use short paragraphs or bullet points. "
+            "When you rely on a source, keep its URL exactly and put a markdown "
+            "link on the same line as the fact. Also repeat those links under a "
+            "heading written exactly as Sources: so citations survive translation.\n\n"
             f"Query ({language}): {seed}"
         )
     else:
@@ -901,9 +933,9 @@ def _synthesize_summary(
 _URL_RE = re.compile(r"https?://[^\s\]\)<>\"']+", re.IGNORECASE)
 _CITATION_SECTION_RE = re.compile(
     r"(?im)^(?:#{1,6}\s*)?(?:\*{0,2})?(?:key\s+)?"
-    r"(?:sources?|references?|citations?|bibliography|works cited)"
+    rf"(?:{CITATION_HEADING_ALTERNATION})"
     # Allow both `**Sources:**` (colon inside bold) and `**Sources**:`.
-    r"(?:\*{0,2})?\s*:?\s*(?:\*{0,2})?\s*$"
+    r"(?:\*{0,2})?\s*[:：]?\s*(?:\*{0,2})?\s*$"
 )
 _CITATION_BULLET_RE = re.compile(
     r"(?m)^\s*(?:[-*•]|\d+[.)])\s+(?P<item>.+?)\s*$"

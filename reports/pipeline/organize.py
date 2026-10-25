@@ -28,6 +28,7 @@ DEFAULT_PLACE_PROMPT = REPORTS_ROOT / "prompts" / "place_find_more.md"
 DEFAULT_LABEL_PROMPT = REPORTS_ROOT / "prompts" / "label_claims.md"
 DEFAULT_FILTER_PROMPT = REPORTS_ROOT / "prompts" / "filter_claims_by_theme.md"
 DEFAULT_LAYOUT_PROMPT = REPORTS_ROOT / "prompts" / "layout_document_claims.md"
+DEFAULT_SUBSECTION_PROMPT = REPORTS_ROOT / "prompts" / "subsection_claims.md"
 REVIEW_LABELS = ("known", "known_to_be_wrong", "investigate", "not_relevant")
 BATCH_SIZE = 40
 # Gemini Flash spends most of a short completion budget on reasoning tokens;
@@ -45,8 +46,8 @@ def finding_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
     return [row for row in rows if isinstance(row, dict)]
 
 
-def _claim_payload(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
-    payload: list[dict[str, str]] = []
+def _claim_payload(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    payload: list[dict[str, Any]] = []
     seen: set[str] = set()
     for row in rows:
         claim_id = str(row.get("claim_id") or row.get("present_id") or "").strip()
@@ -54,8 +55,23 @@ def _claim_payload(rows: list[dict[str, Any]]) -> list[dict[str, str]]:
         if not claim_id or not claim or claim_id in seen:
             continue
         seen.add(claim_id)
-        payload.append({"claim_id": claim_id, "claim": claim[:500]})
+        item: dict[str, Any] = {"claim_id": claim_id, "claim": claim[:500]}
+        parent = str(row.get("parent_claim_id") or "").strip()
+        if parent:
+            item["parent_claim_id"] = parent
+        if row.get("raw_start_line") is not None:
+            item["raw_start_line"] = row.get("raw_start_line")
+        payload.append(item)
     return payload
+
+
+def _brief_claims(claims: list[dict[str, Any]]) -> list[dict[str, str]]:
+    """Claim id and text only, for prompts that should not see parent hints."""
+    return [
+        {"claim_id": str(row.get("claim_id") or ""), "claim": str(row.get("claim") or "")}
+        for row in claims
+        if str(row.get("claim_id") or "").strip()
+    ]
 
 
 def _load_json_object(text: str) -> dict[str, Any] | None:
@@ -430,7 +446,7 @@ def filter_claims_for_theme(
         batch_ids = {row["claim_id"] for row in batch}
         try:
             text = client.complete(
-                _render_filter_prompt(focus, batch),
+                _render_filter_prompt(focus, _brief_claims(batch)),
                 max_tokens=ORGANIZE_MAX_TOKENS,
             )
         except Exception as exc:
@@ -604,7 +620,7 @@ def suggest_review_labels(claims: list[dict[str, str]], *, client: Any) -> dict[
         batch = claims[start : start + BATCH_SIZE]
         try:
             text = client.complete(
-                _render_prompt(DEFAULT_LABEL_PROMPT, batch),
+                _render_prompt(DEFAULT_LABEL_PROMPT, _brief_claims(batch)),
                 max_tokens=ORGANIZE_MAX_TOKENS,
             )
         except Exception as exc:
@@ -860,6 +876,243 @@ def apply_document_graph(
     )
 
 
+def target_first_layer_count(n: int) -> int:
+    """How many claims sit on the first layer. Under 4, all of them do."""
+    if n < 4:
+        return n
+    return (n + 2) // 4
+
+
+def _source_order_key(row: dict[str, Any]) -> tuple[int, str]:
+    try:
+        line = int(row.get("raw_start_line") or 0)
+    except (TypeError, ValueError):
+        line = 0
+    return (line, str(row.get("claim_id") or ""))
+
+
+def flatten_claim_parents(parents: dict[str, str], known: set[str]) -> dict[str, str]:
+    """One step only: every child points at the top lead, never at another child."""
+
+    def ancestor(claim_id: str, seen: set[str]) -> str | None:
+        parent = parents.get(claim_id, "")
+        if not parent or parent == claim_id or parent not in known or claim_id in seen:
+            return None
+        seen.add(claim_id)
+        higher = ancestor(parent, seen)
+        return higher or parent
+
+    flat: dict[str, str] = {}
+    for claim_id in parents:
+        if claim_id not in known:
+            continue
+        lead = ancestor(claim_id, set())
+        if lead and lead != claim_id:
+            flat[claim_id] = lead
+    return flat
+
+
+def _ordered_claim_ids(claims: list[dict[str, Any]]) -> list[str]:
+    ordered = sorted(
+        (row for row in claims if str(row.get("claim_id") or "").strip()),
+        key=_source_order_key,
+    )
+    ids: list[str] = []
+    seen: set[str] = set()
+    for row in ordered:
+        claim_id = str(row["claim_id"])
+        if claim_id in seen:
+            continue
+        seen.add(claim_id)
+        ids.append(claim_id)
+    return ids
+
+
+def _groups_from_parents(ordered_ids: list[str], parents: dict[str, str]) -> list[dict[str, Any]]:
+    position = {claim_id: index for index, claim_id in enumerate(ordered_ids)}
+    children: dict[str, list[str]] = {claim_id: [] for claim_id in ordered_ids}
+    leads: list[str] = []
+    for claim_id in ordered_ids:
+        parent = parents.get(claim_id, "")
+        if parent and parent in position and parent != claim_id:
+            children[parent].append(claim_id)
+        else:
+            leads.append(claim_id)
+    groups: list[dict[str, Any]] = []
+    for lead in leads:
+        members = [lead, *children.get(lead, [])]
+        members.sort(key=lambda claim_id: position[claim_id])
+        groups.append({"lead": lead, "members": members})
+    return groups
+
+
+def _order_groups(groups: list[dict[str, Any]], position: dict[str, int]) -> list[dict[str, Any]]:
+    return sorted(groups, key=lambda group: min(position[claim_id] for claim_id in group["members"]))
+
+
+def _merge_adjacent_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merge the adjacent pair with the smallest combined size. Keep the earlier lead."""
+    best_index = 0
+    best_size = len(groups[0]["members"]) + len(groups[1]["members"])
+    for index in range(1, len(groups) - 1):
+        size = len(groups[index]["members"]) + len(groups[index + 1]["members"])
+        if size < best_size:
+            best_index = index
+            best_size = size
+    left = groups[best_index]
+    right = groups[best_index + 1]
+    seen = set(left["members"])
+    merged = {
+        "lead": left["lead"],
+        "members": list(left["members"]) + [claim_id for claim_id in right["members"] if claim_id not in seen],
+    }
+    return groups[:best_index] + [merged] + groups[best_index + 2 :]
+
+
+def _split_largest_group(
+    groups: list[dict[str, Any]], position: dict[str, int]
+) -> list[dict[str, Any]] | None:
+    """Split the largest group in source order. The new lead is the first claim of that slice."""
+    index = max(range(len(groups)), key=lambda item: (len(groups[item]["members"]), -item))
+    group = groups[index]
+    ordered = sorted(group["members"], key=lambda claim_id: position[claim_id])
+    if len(ordered) < 2:
+        return None
+    midpoint = len(ordered) // 2
+    slices = (ordered[:midpoint], ordered[midpoint:])
+
+    def lead_for(member_ids: list[str]) -> str:
+        if group["lead"] in member_ids:
+            return str(group["lead"])
+        return member_ids[0]
+
+    split = [
+        {"lead": lead_for(member_ids), "members": member_ids}
+        for member_ids in slices
+        if member_ids
+    ]
+    return groups[:index] + split + groups[index + 1 :]
+
+
+def _parents_from_groups(groups: list[dict[str, Any]]) -> dict[str, str]:
+    parents: dict[str, str] = {}
+    for group in groups:
+        lead = str(group["lead"])
+        for claim_id in group["members"]:
+            if claim_id != lead:
+                parents[str(claim_id)] = lead
+    return parents
+
+
+def balance_subsection_parents(
+    claims: list[dict[str, Any]], parents: dict[str, str] | None = None
+) -> dict[str, str]:
+    """Child→lead links with about one lead per four claims, one level deep."""
+    ordered_ids = _ordered_claim_ids(claims)
+    count = len(ordered_ids)
+    target = target_first_layer_count(count)
+    if count == 0 or target == count:
+        return {}
+    known = set(ordered_ids)
+    flat = flatten_claim_parents(parents or {}, known)
+    position = {claim_id: index for index, claim_id in enumerate(ordered_ids)}
+    groups = _order_groups(_groups_from_parents(ordered_ids, flat), position)
+    guard = 0
+    while len(groups) > target and len(groups) >= 2 and guard < count:
+        groups = _merge_adjacent_groups(groups)
+        guard += 1
+    guard = 0
+    while len(groups) < target and guard < count:
+        split = _split_largest_group(groups, position)
+        if split is None or len(split) == len(groups):
+            break
+        groups = _order_groups(split, position)
+        guard += 1
+    return _parents_from_groups(groups)
+
+
+def parse_subsection_layout(text: str, known_ids: set[str]) -> dict[str, str] | None:
+    """Child→lead links from a subsection payload. None means the payload was unusable."""
+    data = _load_json_object(text)
+    if data is None or not isinstance(data.get("subsections"), list):
+        return None
+    parents: dict[str, str] = {}
+    seen: set[str] = set()
+    for item in data["subsections"]:
+        if not isinstance(item, dict):
+            return None
+        raw_ids = item.get("claim_ids")
+        if raw_ids is None:
+            raw_ids = item.get("claimIds")
+        if not isinstance(raw_ids, list):
+            return None
+        claim_ids: list[str] = []
+        for raw_id in raw_ids:
+            claim_id = str(raw_id or "").strip()
+            if not claim_id or claim_id not in known_ids:
+                continue
+            if claim_id in seen or claim_id in claim_ids:
+                return None
+            claim_ids.append(claim_id)
+        if not claim_ids:
+            continue
+        lead = str(item.get("lead_claim_id") or item.get("leadClaimId") or "").strip()
+        if lead not in claim_ids:
+            lead = claim_ids[0]
+        seen.update(claim_ids)
+        for claim_id in claim_ids:
+            if claim_id != lead:
+                parents[claim_id] = lead
+    if _has_cycle(parents):
+        return None
+    return parents
+
+
+def _render_subsection_prompt(claims: list[dict[str, Any]]) -> str:
+    template = DEFAULT_SUBSECTION_PROMPT.read_text(encoding="utf-8")
+    ordered = sorted(claims, key=_source_order_key)
+    return template.replace(
+        "{{ claims_json }}",
+        json.dumps(_brief_claims(ordered), ensure_ascii=False),
+    )
+
+
+def _hinted_parents(claims: list[dict[str, Any]]) -> dict[str, str]:
+    known = {str(row.get("claim_id") or "").strip() for row in claims}
+    known.discard("")
+    parents: dict[str, str] = {}
+    for row in claims:
+        claim_id = str(row.get("claim_id") or "").strip()
+        parent = str(row.get("parent_claim_id") or "").strip()
+        if claim_id and parent and parent in known and parent != claim_id:
+            parents[claim_id] = parent
+    if _has_cycle(parents):
+        return {}
+    return parents
+
+
+def subsection_parents(claims: list[dict[str, Any]], *, client: Any | None) -> dict[str, str]:
+    """One-level subsection links. Missing model output still hits the size target."""
+    hinted = _hinted_parents(claims)
+    known = {str(row.get("claim_id") or "").strip() for row in claims}
+    known.discard("")
+    if not hinted and client is not None and len(known) >= 4:
+        try:
+            text = client.complete(
+                _render_subsection_prompt(claims),
+                max_tokens=ORGANIZE_MAX_TOKENS,
+            )
+        except Exception as exc:
+            logger.warning("subsection layout failed: %s", exc)
+            text = ""
+        parsed = parse_subsection_layout(text or "", known)
+        if parsed:
+            hinted = parsed
+        elif text:
+            logger.warning("subsection layout discarded unusable JSON")
+    return balance_subsection_parents(claims, hinted)
+
+
 def _layout_claims(
     claims: list[dict[str, Any]],
     *,
@@ -872,48 +1125,20 @@ def _layout_claims(
     existing_depths: dict[str, int],
     pool: ThreadPoolExecutor,
 ) -> tuple[list[dict[str, Any]], dict[str, str], dict[str, int]]:
-    """Sections and claim parents for ``apply_document_graph``."""
-    if document_import and utility is not None and claims:
-        layout_theme = focus or str(report.get("topic") or "")
-        if attach and anchors:
-            parents = place_find_more_claims(claims, anchors, client=utility)
-            nested = set(parents)
-            leftovers = [row for row in claims if row["claim_id"] not in nested]
-            existing_titles = [
-                str(row.get("claim") or "").strip()
-                for row in anchors
-                if row.get("section") and str(row.get("claim") or "").strip()
-            ]
-            sections, extra_parents = (
-                layout_document_claims(
-                    leftovers,
-                    layout_theme,
-                    client=utility,
-                    existing_section_titles=existing_titles,
-                )
-                if leftovers
-                else ([], {})
-            )
-            for child, parent in extra_parents.items():
-                if child not in parents:
-                    parents[child] = parent
-        else:
-            sections, parents = layout_document_claims(claims, layout_theme, client=utility)
-            existing_depths = {}
-    elif attach and utility is not None and claims and anchors:
-        parents = place_find_more_claims(claims, anchors, client=utility)
+    """Subsection claim parents for ``apply_document_graph``. No section cards.
+
+    Scans and document imports share this shape. Find-more still attaches to
+    existing nodes; only claims that do not attach are subsection-balanced.
+    """
+    del report, document_import, focus, pool
+    if attach and utility is not None and claims and anchors:
+        parents = place_find_more_claims(_brief_claims(claims), anchors, client=utility)
         nested = set(parents)
-        to_group = [row for row in claims if row["claim_id"] not in nested]
-        sections = (
-            organize_claims(to_group, client=utility) if len(to_group) >= 2 else []
-        )
-    else:
-        if utility is not None and len(claims) >= 2:
-            # Section grouping and the claim-parent tree are independent calls.
-            sections_future = pool.submit(organize_claims, claims, client=utility)
-            parents = tree_claims(claims, client=utility)
-            sections = sections_future.result()
-        else:
-            sections, parents = [], {}
-        existing_depths = {}
-    return sections, parents, existing_depths
+        leftovers = [row for row in claims if row["claim_id"] not in nested]
+        extra = subsection_parents(leftovers, client=utility)
+        for child, parent in extra.items():
+            if child not in parents:
+                parents[child] = parent
+        return [], parents, existing_depths
+    parents = subsection_parents(claims, client=utility)
+    return [], parents, {}

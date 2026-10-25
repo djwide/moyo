@@ -157,6 +157,16 @@
       "api_key": "$OPENROUTER_API_KEY",
       "label": "Llama 3.3 Euryale 70B (uncensored)",
       "max_tokens": 1024
+    },
+    {
+      "optional": true,
+      "provider": "perplexity",
+      "model": "medium",
+      "base_url": "https://api.perplexity.ai",
+      "api_key": "$PERPLEXITY_API_KEY",
+      "label": "Perplexity (medium)",
+      "max_tokens": 8192,
+      "timeout": 480
     }
   ]
 }
