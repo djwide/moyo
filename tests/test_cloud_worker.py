@@ -973,6 +973,62 @@ def test_moyomap_extract_scores_a_note_without_retrieval(tmp_path: Path, monkeyp
     assert cw.required_artifacts(scan) == cw.MOYOMAP_SCAN_ARTIFACTS
 
 
+def test_moyomap_extract_uses_discussion_prompt_when_flagged(tmp_path: Path, monkeypatch):
+    import yaml
+    from moyo.publicside.gatherpublicsources import explorer
+    from reports import build_report
+
+    context = {
+        "projectId": "project_1",
+        "runId": "run_1",
+        "topic": "Bear case — Should the city ban X?",
+        "textPath": "gs://senteguard-website-moyo-reports/moyomap-notes/project_1/run_1.md",
+        "textSha256": "b" * 64,
+        "discussionImport": True,
+    }
+    seen_cfg: dict = {}
+
+    def fail_retrieval(*_args, **_kwargs):
+        raise AssertionError("MoyoMap note extraction must not run retrieval")
+
+    def fake_build(argv):
+        cfg = yaml.safe_load(Path(argv[argv.index("--config") + 1]).read_text())
+        seen_cfg.update(cfg)
+        run_id = argv[argv.index("--run-id") + 1]
+        run_dir = Path(cfg["output"]["dir"]) / run_id
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "claims.jsonl").write_text('{"claim":"The ban raises costs."}\n', encoding="utf-8")
+        (run_dir / "report_data.json").write_text("{}", encoding="utf-8")
+        prompt_dir = Path(argv[argv.index("--exploration") + 1]).parent
+        (prompt_dir / "report.json").write_text("{}", encoding="utf-8")
+        return 0
+
+    monkeypatch.setattr(explorer, "explore_and_save", fail_retrieval)
+    monkeypatch.setattr(cw, "download_moyomap_note", lambda *_args, **_kwargs: "The ban raises costs.")
+    monkeypatch.setattr(cw, "build_evidence", lambda *_args, **_kwargs: {})
+    monkeypatch.setattr(build_report, "main", fake_build)
+    import moyo.llm.utility as utility
+
+    monkeypatch.setattr(utility, "get_utility_llm", lambda: SimpleNamespace(complete=lambda _p, **_k: "{}"))
+
+    spec = cw.OrderSpec(
+        order_id="ord_map_discussion",
+        prompts=["Extract claims about the bear case from the supplied note."],
+        product="snapshot",
+        product_id="moyo_snapshot_raw",
+        generation_mode="moyomap_extract",
+        source="moyomap",
+        display_topic="Bear case",
+        moyomap_extract_context=context,
+    )
+    cw.run_moyomap_extract(
+        spec,
+        bucket=SimpleNamespace(name="senteguard-website-moyo-reports"),
+        work=tmp_path,
+    )
+    assert seen_cfg["extract"]["prompt"] == "prompts/extract_discussion_claims.md"
+
+
 def test_moyomap_extract_keeps_claims_when_grouping_fails(tmp_path: Path, monkeypatch):
     import yaml
     from moyo.publicside.gatherpublicsources import explorer
@@ -1434,6 +1490,7 @@ def test_normalize_moyomap_extract_accepts_pdf_and_defaults_labels_off():
     )
     assert context["textPath"].endswith(".pdf")
     assert context["autoLabel"] is False
+    assert context["discussionImport"] is False
     assert context["priorClaims"] == []
     html = cw.normalize_moyomap_extract_context(
         {
@@ -1447,6 +1504,28 @@ def test_normalize_moyomap_extract_accepts_pdf_and_defaults_labels_off():
     )
     assert html["textPath"].endswith(".html")
     assert html["contentType"] == "text/html"
+    flagged = cw.normalize_moyomap_extract_context(
+        {
+            "projectId": "project_1",
+            "runId": "run_1",
+            "topic": "Bear case — Should the city ban X?",
+            "textPath": "gs://bucket/moyomap-notes/project_1/run_1.md",
+            "textSha256": "a" * 64,
+            "discussionImport": True,
+        }
+    )
+    assert flagged["discussionImport"] is True
+    snake = cw.normalize_moyomap_extract_context(
+        {
+            "projectId": "project_1",
+            "runId": "run_1",
+            "topic": "Bear case — Should the city ban X?",
+            "textPath": "gs://bucket/moyomap-notes/project_1/run_1.md",
+            "textSha256": "c" * 64,
+            "discussion_import": True,
+        }
+    )
+    assert snake["discussionImport"] is True
     with pytest.raises(ValueError, match="not a supported document"):
         cw.normalize_moyomap_extract_context(
             {

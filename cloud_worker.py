@@ -888,6 +888,8 @@ def normalize_moyomap_extract_context(raw: Any) -> dict[str, Any]:
         "textSha256": text_sha256,
         "contentType": content_type[:120],
         "autoLabel": raw.get("autoLabel") is True or raw.get("auto_label") is True,
+        "discussionImport": raw.get("discussionImport") is True
+        or raw.get("discussion_import") is True,
         "priorClaims": normalize_moyomap_prior_claims(raw.get("priorClaims")),
     }
 
@@ -3078,11 +3080,16 @@ def run_moyomap_extract(
     (run_dir / "exploration.md").write_text(exploration_text, encoding="utf-8")
     _progress("prepared imported note for claim extraction")
 
+    extract_prompt = (
+        "prompts/extract_discussion_claims.md"
+        if spec.moyomap_extract_context.get("discussionImport")
+        else "prompts/extract_document_claims.md"
+    )
     cfg_path = _write_report_config(
         prompt_dir,
         spec,
         run_id,
-        extract_prompt="prompts/extract_document_claims.md",
+        extract_prompt=extract_prompt,
     )
     plan = RebuildPlan(from_stage="extract", keep_graphics=False, keep_content=False)
     argv = rebuild_build_argv(
