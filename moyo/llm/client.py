@@ -1108,8 +1108,9 @@ class LLMSpec:
     timeout: int = 120
     max_retries: int = 3
     web_search: bool = False
-    # Retrieval thinking: ``high`` is Moyo Scan; ``medium`` is MoyoMap builds.
-    reasoning_effort: str = "high"
+    # Retrieval thinking when set by ``get_retrieval_llms`` / worker: scan ``high``,
+    # map ``medium``. Bare specs default to ``low`` for generic completions.
+    reasoning_effort: str = "low"
     # Ollama context-window allocation (tokens). None = server/model default
     # (commonly 2048–4096). Raise for long summarise prompts.
     num_ctx: Optional[int] = None

@@ -1,4 +1,4 @@
-from moyo.exposure_preview import estimate_exposure_preview
+from moyo.exposure_preview import configured_retrieval_model_count, estimate_exposure_preview
 from moyo.publicside.barrierprobe.llm_fuzzer import BASIC_FUZZ_STRATEGIES
 
 
@@ -10,7 +10,7 @@ def test_preview_is_stable_and_avoids_word_counts():
     assert first["basis"] == second["basis"]
     assert first["redTeam"] == second["redTeam"]
     assert "wordCount" not in first
-    assert first["modelsPlus"] >= 8
+    assert first["modelsPlus"] == configured_retrieval_model_count()
     assert first["promptCyclesPlus"] >= 3
     assert first["strategiesPlus"] == len(BASIC_FUZZ_STRATEGIES)
     assert first["strategiesPlus"] == 2
