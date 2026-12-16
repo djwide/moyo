@@ -2504,6 +2504,27 @@ def test_scan_fuzz_options_gui_multilingual_without_extras():
     assert cw.scan_fuzz_options(spec) == {"fuzz_mode": "multilingual"}
 
 
+def test_map_builds_use_medium_reasoning_scans_use_high():
+    scan = cw.OrderSpec(
+        order_id="ord_scan",
+        prompts=["Enron"],
+        product="snapshot",
+        product_id="moyo_snapshot_raw",
+        source="storefront",
+    )
+    mapped = cw.OrderSpec(
+        order_id="ord_map",
+        prompts=["Property taxes"],
+        product="snapshot",
+        product_id="moyo_snapshot_raw",
+        source="moyomap",
+    )
+    assert cw.is_moyomap_map_pipeline(scan) is False
+    assert cw.map_retrieval_reasoning_effort(scan) == "high"
+    assert cw.is_moyomap_map_pipeline(mapped) is True
+    assert cw.map_retrieval_reasoning_effort(mapped) == "medium"
+
+
 def test_snapshot_scan_deadlines():
     assert cw.snapshot_scan_deadlines("snapshot") == {}
     assert cw.snapshot_scan_deadlines("exposure_data") == {}

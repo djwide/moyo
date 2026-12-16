@@ -353,6 +353,21 @@ def _is_gemini_model(model: str, base_url: Optional[str] = None) -> bool:
     return "gemini" in name or "generativelanguage.googleapis.com" in url
 
 
+def _is_gemini_4_model(model: str) -> bool:
+    """Gemini 4 Hydrogen/Carbon/Neon: no sampling params; thinking shares max_output_tokens."""
+    return "gemini-4" in (model or "").lower().replace("_", "-")
+
+
+def _gemini_api_model_name(model: str) -> str:
+    """AI Studio generateContent ids are bare; catalog rows may keep a google/ prefix."""
+    name = (model or "").strip()
+    if name.startswith("models/"):
+        name = name[len("models/") :]
+    if name.startswith("google/"):
+        name = name[len("google/") :]
+    return name
+
+
 def _is_dashscope_url(base_url: Optional[str]) -> bool:
     return "dashscope" in (base_url or "").lower()
 
@@ -433,6 +448,8 @@ def _omit_temperature_for_model(model: str) -> bool:
         return True
     if _is_kimi_k3(name):
         return True
+    if _is_gemini_4_model(name):
+        return True
     return False
 
 
@@ -455,30 +472,46 @@ def _fixed_temperature_for_model(model: str) -> Optional[float]:
 MIN_COMPLETION_TOKENS = 16
 # Reasoning models share the completion budget with hidden thinking tokens.
 MIN_REASONING_COMPLETION_TOKENS = 1024
+MAP_BUILD_MIN_COMPLETION_TOKENS = 16384
 
 
-def _openai_extra_body_for_model(model: str, base_url: Optional[str] = None) -> Dict[str, Any]:
+def _normalize_reasoning_effort(value: Optional[str]) -> str:
+    raw = str(value or "").strip().lower()
+    if raw in {"high", "xhigh"}:
+        return "high"
+    if raw == "medium":
+        return "medium"
+    return "low"
+
+
+def _reasoning_uses_thinking(effort: str) -> bool:
+    return _normalize_reasoning_effort(effort) in {"medium", "high"}
+
+
+def _openai_extra_body_for_model(
+    model: str,
+    base_url: Optional[str] = None,
+    *,
+    reasoning_effort: str = "low",
+) -> Dict[str, Any]:
     """Provider-specific OpenAI-compatible request fields.
 
-    Kimi K2.5/K2.6 default to thinking mode. Reasoning tokens count against
-    ``max_tokens``, so short caps often return empty ``content``. Disable
-    thinking so retrieval replies land in ``content``.
-
-    Kimi K3 always thinks and defaults to ``reasoning_effort=max``, which
-    often burns the whole completion budget on ``reasoning_content`` and
-    leaves ``content`` empty. Force ``low`` for retrieval.
+    Moyo Scan defaults to ``high``. MoyoMap builds use ``medium`` and never
+    ``fast`` / ``low`` / ``minimal`` when the vendor exposes a knob.
     """
+    effort = _normalize_reasoning_effort(reasoning_effort)
     if _is_kimi_k25_or_k26(model):
+        if _reasoning_uses_thinking(effort):
+            return {"thinking": {"type": "enabled"}}
         return {"thinking": {"type": "disabled"}}
     if _is_kimi_k3(model):
-        return {"reasoning_effort": "low"}
+        return {"reasoning_effort": effort}
     if _is_qwen_reasoning_model(model):
-        # qwen3.8-max thinks by default; non-streaming thinking times out on DashScope.
-        return {"enable_thinking": False}
+        return {"enable_thinking": _reasoning_uses_thinking(effort)}
     if _is_deepseek_v4(model):
-        return {"reasoning": {"effort": "low"}}
+        return {"reasoning": {"effort": effort}}
     if _is_openrouter_url(base_url) and _is_openrouter_mandatory_reasoning_model(model):
-        return {"reasoning": {"effort": "minimal"}}
+        return {"reasoning": {"effort": effort if effort != "low" else "minimal"}}
     return {}
 
 
@@ -487,6 +520,7 @@ def _openai_create_extras(
     base_url: Optional[str] = None,
     *,
     web_search: bool = False,
+    reasoning_effort: str = "low",
 ) -> Dict[str, Any]:
     """Extra kwargs for ``chat.completions.create`` beyond messages/tokens.
 
@@ -498,7 +532,10 @@ def _openai_create_extras(
     Anthropic use dedicated tool paths elsewhere in this module.
     """
     extras: Dict[str, Any] = {}
-    extra_body = dict(_openai_extra_body_for_model(model, base_url))
+    effort = _normalize_reasoning_effort(reasoning_effort)
+    extra_body = dict(
+        _openai_extra_body_for_model(model, base_url, reasoning_effort=effort)
+    )
     if web_search:
         if _is_dashscope_url(base_url):
             extra_body["enable_search"] = True
@@ -515,9 +552,9 @@ def _openai_create_extras(
     # internal reasoning first; low reasoning effort keeps short replies usable.
     # ``none`` is rejected by Pro-class aliases that require thinking mode.
     if _is_gemini_model(model, base_url):
-        extras["reasoning_effort"] = "low"
+        extras["reasoning_effort"] = effort
     if _is_openai_max_completion_tokens_model(model):
-        extras.setdefault("reasoning_effort", "low")
+        extras.setdefault("reasoning_effort", effort)
     return extras
 
 
@@ -558,6 +595,51 @@ def _citations_from_gemini_generate_content(payload: Dict[str, Any]) -> List[str
     return out
 
 
+GEMINI_4_DEFAULT_OUTPUT_TOKENS = 65536
+
+
+def _gemini_generation_config(
+    model: str,
+    *,
+    temperature: Optional[float],
+    max_tokens: int,
+    reasoning_effort: str = "low",
+) -> Dict[str, Any]:
+    """generationConfig for AI Studio generateContent.
+
+    Gemini 4 rejects sampling fields and spends ``maxOutputTokens`` on
+    thinking first. Moyo Scan uses HIGH; map builds use MEDIUM (never LOW).
+    Both omit a low output cap so the model can answer.
+    """
+    config: Dict[str, Any] = {}
+    if _is_gemini_4_model(model):
+        effort = _normalize_reasoning_effort(reasoning_effort)
+        level = "HIGH" if effort == "high" else "MEDIUM" if effort == "medium" else "LOW"
+        config["thinkingConfig"] = {"thinkingLevel": level}
+        cap = int(max_tokens) if max_tokens else 0
+        if cap >= GEMINI_4_DEFAULT_OUTPUT_TOKENS:
+            config["maxOutputTokens"] = cap
+        return config
+    config["maxOutputTokens"] = int(max_tokens)
+    if temperature is not None and not _omit_temperature_for_model(model):
+        config["temperature"] = float(temperature)
+    return config
+
+
+def _gemini_grounding_unsupported(message: str) -> bool:
+    lower = (message or "").lower()
+    return any(
+        marker in lower
+        for marker in (
+            "google_search",
+            "search grounding",
+            "grounding with google search",
+            "grounding is not supported",
+            "tool is not supported",
+        )
+    )
+
+
 def _text_from_gemini_generate_content(payload: Dict[str, Any]) -> str:
     """Visible model text from a generateContent JSON body."""
     parts_out: List[str] = []
@@ -579,16 +661,18 @@ def _text_from_gemini_generate_content(payload: Dict[str, Any]) -> str:
     return "\n".join(parts_out).strip()
 
 
-def _anthropic_retrieval_thinking_kwargs(model: str) -> Dict[str, Any]:
-    """Disable adaptive thinking on Opus 5+ so max_tokens yields visible text.
+def _anthropic_retrieval_thinking_kwargs(
+    model: str, *, reasoning_effort: str = "low"
+) -> Dict[str, Any]:
+    """Thinking for Anthropic retrieval.
 
-    Opus 5 turns thinking on by default; thinking tokens share ``max_tokens``.
-    Without a text block the API still returns HTTP 200 and we record
-    ``no content returned``. Disabling is allowed at the default effort
-    (``high``) or below — do not send ``output_config`` here: older
-    ``anthropic`` SDKs reject that kwarg before the request is sent.
+    Scan (high) and map (medium) leave Opus 5+ on default thinking. Only an
+    explicit low/fast request disables it so a tiny ``max_tokens`` still
+    yields visible text.
     """
     if not _is_anthropic_no_temperature_model(model):
+        return {}
+    if _reasoning_uses_thinking(reasoning_effort):
         return {}
     return {"thinking": {"type": "disabled"}}
 
@@ -859,6 +943,17 @@ def _perplexity_effort(model: str) -> str:
     return "fast"
 
 
+def _perplexity_effort_for_retrieval(model: str, reasoning_effort: str) -> str:
+    """Never send Perplexity ``fast`` when scan/map asked for medium or high."""
+    native = _perplexity_effort(model)
+    wanted = _normalize_reasoning_effort(reasoning_effort)
+    rank = {"fast": 0, "low": 0, "medium": 1, "high": 2, "xhigh": 3}
+    floor = wanted if wanted in rank else "high"
+    if rank.get(native, 0) >= rank.get(floor, 0):
+        return native
+    return floor
+
+
 def _mapping_or_node(node: Any) -> Any:
     if isinstance(node, dict):
         return node
@@ -1013,6 +1108,8 @@ class LLMSpec:
     timeout: int = 120
     max_retries: int = 3
     web_search: bool = False
+    # Retrieval thinking: ``high`` is Moyo Scan; ``medium`` is MoyoMap builds.
+    reasoning_effort: str = "high"
     # Ollama context-window allocation (tokens). None = server/model default
     # (commonly 2048–4096). Raise for long summarise prompts.
     num_ctx: Optional[int] = None
@@ -1351,6 +1448,8 @@ class LLMClient:
         max_tokens = max(MIN_COMPLETION_TOKENS, int(max_tokens))
         if _is_reasoning_budget_model(self.spec.model, self.spec.base_url):
             max_tokens = max(max_tokens, MIN_REASONING_COMPLETION_TOKENS)
+        if _reasoning_uses_thinking(self.spec.reasoning_effort):
+            max_tokens = max(max_tokens, MAP_BUILD_MIN_COMPLETION_TOKENS)
         provider = self.spec.provider
 
         try:
@@ -1578,7 +1677,10 @@ class LLMClient:
                 create_kwargs["temperature"] = temperature
             create_kwargs.update(
                 _openai_create_extras(
-                    self.spec.model, self.spec.base_url, web_search=web_search
+                    self.spec.model,
+                    self.spec.base_url,
+                    web_search=web_search,
+                    reasoning_effort=self.spec.reasoning_effort,
                 )
             )
             if policy is not None:
@@ -1604,7 +1706,11 @@ class LLMClient:
                 "messages": [{"role": "user", "content": prompt}],
                 **kwargs,
             }
-            create_kwargs.update(_anthropic_retrieval_thinking_kwargs(self.spec.model))
+            create_kwargs.update(
+                _anthropic_retrieval_thinking_kwargs(
+                    self.spec.model, reasoning_effort=self.spec.reasoning_effort
+                )
+            )
             if web_search:
                 create_kwargs["tools"] = _anthropic_web_search_tools()
             if temperature is not None and not _omit_temperature_for_model(self.spec.model):
@@ -1700,7 +1806,9 @@ class LLMClient:
         if temperature is not None and not _omit_temperature_for_model(self.spec.model):
             create_kwargs["temperature"] = temperature
         if _is_openai_max_completion_tokens_model(self.spec.model):
-            create_kwargs["reasoning"] = {"effort": "low"}
+            create_kwargs["reasoning"] = {
+                "effort": _normalize_reasoning_effort(self.spec.reasoning_effort)
+            }
         responses = getattr(self._client, "responses", None)
         if responses is None or not hasattr(responses, "create"):
             raise RuntimeError(
@@ -1729,8 +1837,11 @@ class LLMClient:
         """
         import httpx
 
+        effort = _perplexity_effort_for_retrieval(
+            self.spec.model, self.spec.reasoning_effort
+        )
         body: Dict[str, Any] = {
-            "effort": _perplexity_effort(self.spec.model),
+            "effort": effort,
             "input": prompt,
             "max_output_tokens": max_tokens,
             "stream": False,
@@ -1784,43 +1895,62 @@ class LLMClient:
                 f"{self.label} web search requires GEMINI_API_KEY (or GOOGLE_API_KEY)"
             )
 
+        generation_config = _gemini_generation_config(
+            self.spec.model,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            reasoning_effort=self.spec.reasoning_effort,
+        )
         body: Dict[str, Any] = {
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
             "tools": [{"google_search": {}}],
-            "generationConfig": {"maxOutputTokens": int(max_tokens)},
+            "generationConfig": generation_config,
         }
         if system:
             body["systemInstruction"] = {"parts": [{"text": system}]}
-        if temperature is not None and not _omit_temperature_for_model(self.spec.model):
-            body["generationConfig"]["temperature"] = float(temperature)
 
         url = (
             "https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.spec.model}:generateContent"
+            f"{_gemini_api_model_name(self.spec.model)}:generateContent"
         )
-        request = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={
-                "Content-Type": "application/json",
-                "x-goog-api-key": api_key,
-            },
-            method="POST",
-        )
-        timeout = max(30, int(getattr(self.spec, "timeout", 0) or 120))
-        try:
-            with urllib.request.urlopen(request, timeout=timeout) as resp:
-                payload = json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as exc:
-            detail = ""
+
+        def _post(payload_body: Dict[str, Any]) -> Dict[str, Any]:
+            request = urllib.request.Request(
+                url,
+                data=json.dumps(payload_body).encode("utf-8"),
+                headers={
+                    "Content-Type": "application/json",
+                    "x-goog-api-key": api_key,
+                },
+                method="POST",
+            )
+            timeout = max(30, int(getattr(self.spec, "timeout", 0) or 120))
             try:
-                detail = exc.read().decode("utf-8", "replace")
-            except Exception:
+                with urllib.request.urlopen(request, timeout=timeout) as resp:
+                    parsed = json.loads(resp.read().decode("utf-8"))
+            except urllib.error.HTTPError as exc:
                 detail = ""
-            message = detail.strip() or str(exc)
-            raise RuntimeError(
-                f"Gemini generateContent web search failed ({exc.code}): {message[:800]}"
-            ) from exc
+                try:
+                    detail = exc.read().decode("utf-8", "replace")
+                except Exception:
+                    detail = ""
+                message = detail.strip() or str(exc)
+                raise RuntimeError(
+                    f"Gemini generateContent web search failed ({exc.code}): {message[:800]}"
+                ) from exc
+            if not isinstance(parsed, dict):
+                raise RuntimeError(f"{self.label} returned a non-object generateContent body")
+            return parsed
+
+        try:
+            payload = _post(body)
+        except RuntimeError as exc:
+            if not _gemini_grounding_unsupported(str(exc)):
+                raise
+            logger.warning("%s Google Search grounding unavailable; retrying without it", self.label)
+            fallback = dict(body)
+            fallback.pop("tools", None)
+            payload = _post(fallback)
 
         if not isinstance(payload, dict):
             raise RuntimeError(f"{self.label} returned a non-object generateContent body")
@@ -1897,7 +2027,12 @@ class LLMClient:
         if temperature is not None and not _omit_temperature_for_model(self.spec.model):
             create_kwargs["temperature"] = temperature
         create_kwargs.update(
-            _openai_create_extras(self.spec.model, self.spec.base_url, web_search=False)
+            _openai_create_extras(
+                self.spec.model,
+                self.spec.base_url,
+                web_search=False,
+                reasoning_effort=self.spec.reasoning_effort,
+            )
         )
         response = self._client.chat.completions.create(**create_kwargs)
         message = response.choices[0].message if response.choices else None

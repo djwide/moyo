@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from moyo.llm.client import LLMSpec, _anthropic_api_model_name
+from moyo.llm.client import LLMSpec, _anthropic_api_model_name, _gemini_api_model_name
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "retrieval_llms.json"
 
@@ -55,3 +55,13 @@ def test_paid_frontiers_are_the_non_optional_rows():
     assert paid == marked
     assert "openai:gpt-6.2-astra" in paid
     assert "anthropic:claude-opus-5.5" in paid
+
+
+def test_map_default_is_gemini_hydrogen():
+    marked = [row for row in _rows() if row.get("map_default")]
+    assert len(marked) == 1
+    row = marked[0]
+    assert row["model"] == "gemini-4-hydrogen"
+    assert row["company"] == "Google"
+    assert _gemini_api_model_name("google/gemini-4-hydrogen") == "gemini-4-hydrogen"
+    assert _gemini_api_model_name("gemini-4-hydrogen") == "gemini-4-hydrogen"

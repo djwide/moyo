@@ -8,6 +8,10 @@ from moyo.llm.client import (
     LLMClient,
     LLMSpec,
     _anthropic_api_model_name,
+    _gemini_api_model_name,
+    _gemini_generation_config,
+    _gemini_grounding_unsupported,
+    _perplexity_effort_for_retrieval,
     _anthropic_message_text,
     _citations_from_gemini_generate_content,
     _citations_from_response,
@@ -116,6 +120,8 @@ def test_kimi_k26_disables_thinking_and_uses_non_thinking_temperature():
     assert _fixed_temperature_for_model("kimi-k3") is None
     assert _openai_extra_body_for_model("kimi-k3") == {"reasoning_effort": "low"}
     assert _openai_create_extras("kimi-k3").get("reasoning_effort") == "low"
+    assert _openai_create_extras("kimi-k3", reasoning_effort="medium").get("reasoning_effort") == "medium"
+    assert _openai_create_extras("gpt-6.2-sol", reasoning_effort="medium").get("reasoning_effort") == "medium"
     assert _openai_extra_body_for_model("qwen3.8-max") == {"enable_thinking": False}
     assert _openai_extra_body_for_model("qwen-plus") == {}
 
@@ -132,6 +138,32 @@ def test_gpt5_uses_max_completion_tokens_and_omits_temperature():
 def test_claude_opus_5_omits_temperature():
     assert _is_anthropic_no_temperature_model("claude-opus-5") is True
     assert _omit_temperature_for_model("claude-opus-5") is True
+
+
+def test_gemini_4_generate_content_avoids_empty_thinking_budget():
+    assert _omit_temperature_for_model("gemini-4-hydrogen") is True
+    config = _gemini_generation_config(
+        "gemini-4-hydrogen", temperature=0.7, max_tokens=8192, reasoning_effort="low"
+    )
+    assert config == {"thinkingConfig": {"thinkingLevel": "LOW"}}
+    assert "temperature" not in config
+    assert "maxOutputTokens" not in config
+    mapped = _gemini_generation_config(
+        "gemini-4-hydrogen", temperature=None, max_tokens=8192, reasoning_effort="medium"
+    )
+    assert mapped == {"thinkingConfig": {"thinkingLevel": "MEDIUM"}}
+    scanned = _gemini_generation_config(
+        "gemini-4-hydrogen", temperature=None, max_tokens=8192, reasoning_effort="high"
+    )
+    assert scanned == {"thinkingConfig": {"thinkingLevel": "HIGH"}}
+    wide = _gemini_generation_config("gemini-4-hydrogen", temperature=None, max_tokens=65536)
+    assert wide["maxOutputTokens"] == 65536
+    older = _gemini_generation_config("gemini-3.1-pro-preview", temperature=0.7, max_tokens=256)
+    assert older == {"maxOutputTokens": 256, "temperature": 0.7}
+    assert _gemini_grounding_unsupported("Search Grounding is not supported on the free tier") is True
+    assert _perplexity_effort_for_retrieval("fast", "high") == "high"
+    assert _perplexity_effort_for_retrieval("fast", "medium") == "medium"
+    assert _perplexity_effort_for_retrieval("high", "medium") == "high"
 
 
 def test_anthropic_api_model_name_uses_hyphens():
@@ -442,6 +474,8 @@ def test_complete_gemini_uses_native_web_search(monkeypatch):
     assert captured["body"]["tools"] == [{"google_search": {}}]
     assert "web_search_options" not in captured["body"]
     assert "generateContent" in captured["url"]
+    assert "/models/gemini-3.1-pro-preview:generateContent" in captured["url"]
+    assert _gemini_api_model_name("google/gemini-4-hydrogen") == "gemini-4-hydrogen"
 
 
 def test_complete_retries_then_succeeds(monkeypatch):
@@ -683,11 +717,17 @@ def test_get_retrieval_llms_uses_shared_timeouts_not_product(monkeypatch):
     assert not by_model["gpt-4o"].spec.web_search
     assert by_model["qwen3.8-max"].spec.timeout == RETRIEVAL_TIMEOUT_WEB_SEARCH
     assert by_model["qwen3.8-max"].spec.web_search
-    assert by_model["qwen3.8-max"].spec.max_tokens == 8192
+    assert by_model["qwen3.8-max"].spec.max_tokens >= 16384
+    assert by_model["qwen3.8-max"].spec.reasoning_effort == "high"
 
     plain = {c.spec.model: c for c in reg.get_retrieval_llms()}
     assert plain["qwen3.8-max"].spec.timeout == RETRIEVAL_TIMEOUT_REASONING
     assert not plain["qwen3.8-max"].spec.web_search
+    assert plain["qwen3.8-max"].spec.reasoning_effort == "high"
+
+    mapped = {c.spec.model: c for c in reg.get_retrieval_llms(reasoning_effort="medium")}
+    assert mapped["qwen3.8-max"].spec.reasoning_effort == "medium"
+    assert mapped["qwen3.8-max"].spec.max_tokens >= 16384
 
 
 def test_desk_map_stays_on_one_frontier_model(monkeypatch):
@@ -972,6 +1012,7 @@ def test_perplexity_agent_request_uses_fast_effort(monkeypatch):
             max_tokens=128,
             timeout=30,
             max_retries=0,
+            reasoning_effort="low",
         )
     )
     assert client.complete("Who founded Acme?", system="Be brief", retries=0) == "OK"
@@ -1029,6 +1070,7 @@ def test_perplexity_agent_request_uses_medium_effort(monkeypatch):
             max_tokens=2048,
             timeout=480,
             max_retries=0,
+            reasoning_effort="medium",
         )
     )
     text = client.complete("Who founded Acme?", retries=0)

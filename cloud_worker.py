@@ -487,6 +487,13 @@ def is_raw_product(spec: OrderSpec) -> bool:
     return spec.product_id == "moyo_snapshot_raw"
 
 
+def map_retrieval_reasoning_effort(spec: OrderSpec) -> str:
+    """MoyoMap builds think at medium (never fast). Moyo Scan defaults to high."""
+    if is_moyomap_map_pipeline(spec):
+        return "medium"
+    return "high"
+
+
 def is_moyomap_map_pipeline(spec: OrderSpec) -> bool:
     """Jobs that only produce map ingest artifacts (GCS), not storefront PDF delivery."""
     if spec.generation_mode in {"moyomap_extract", "moyomap_organize"}:
@@ -1911,12 +1918,12 @@ def moyomap_scan_claim_failure_message(
         sample = "; ".join(errors[:2])
         return (
             "Map build failed while organizing the claim tree: retrieval returned no "
-            f"usable answers ({sample})."
+            f"usable answers ({sample}). Choose another model and try again."
         )
     n_chunks = jsonl_row_count(run_dir / "chunks.jsonl")
     return (
         f"Map build failed while organizing the claim tree: scan produced no claims "
-        f"for {prompt!r} (chunks.jsonl rows={n_chunks}). Retry after fixing model access."
+        f"for {prompt!r} (chunks.jsonl rows={n_chunks}). Choose another model and try again."
     )
 
 
@@ -2743,6 +2750,7 @@ def run_rerun_models(
         web_search_model_ids=_opposition_web_search_ids(spec, wanted),
         require_match=True,
         timeout=RETRIEVAL_TIMEOUT_RERUN,
+        reasoning_effort=map_retrieval_reasoning_effort(spec),
     )
     workers = spec.workers
 
@@ -3344,10 +3352,12 @@ def run_moyo(
         get_retrieval_llms(
             spec.retrieval_models or None,
             web_search_model_ids=web_search_ids,
+            reasoning_effort=map_retrieval_reasoning_effort(spec),
             **snapshot_scan_deadlines(spec.product),
         ),
         spec.retrieval_models or None,
         web_search_model_ids=web_search_ids,
+        reasoning_effort=map_retrieval_reasoning_effort(spec),
         **snapshot_scan_deadlines(spec.product),
     )
     scan_llms = explore_kwargs["retrieval_llms"]

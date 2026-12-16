@@ -31,7 +31,13 @@ from dataclasses import replace
 from pathlib import Path
 from typing import List, Optional, Set, Union
 
-from moyo.llm.client import LLMClient, LLMSpec, apply_retrieval_timeout
+from moyo.llm.client import (
+    LLMClient,
+    LLMSpec,
+    MAP_BUILD_MIN_COMPLETION_TOKENS,
+    apply_retrieval_timeout,
+    _normalize_reasoning_effort,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -294,6 +300,7 @@ def get_retrieval_llms(
     max_retries: Optional[int] = None,
     web_search_model_ids: Optional[Set[str]] = None,
     require_match: bool = False,
+    reasoning_effort: str = "high",
 ) -> List[LLMClient]:
     """Return an :class:`LLMClient` for each configured retrieval LLM.
 
@@ -301,6 +308,9 @@ def get_retrieval_llms(
     or label appears in that list are included (order preserved), including
     optional extras. Unknown ids are ignored. If nothing matches, falls back
     to the default (non-optional) configured set unless ``require_match``.
+
+    ``reasoning_effort`` is ``high`` for Moyo Scan and ``medium`` for MoyoMap
+    builds. Maps never send ``fast``. It does not change which models are selected.
 
     A request for only Astra (``openai:gpt-6.2-astra``) or only Sol
     (``openai:gpt-6.2-sol``) stays that one model when it can authenticate,
@@ -344,9 +354,15 @@ def get_retrieval_llms(
         # is used for extract / cluster / synthesize, not this fan-out.
         model_id = retrieval_model_id(spec)
         use_web_search = model_id in web_search_wanted
+        effort = _normalize_reasoning_effort(reasoning_effort)
+        max_tokens = int(spec.max_tokens or 0)
+        if effort in {"medium", "high"}:
+            max_tokens = max(max_tokens, MAP_BUILD_MIN_COMPLETION_TOKENS)
         spec = replace(
             spec,
             web_search=use_web_search,
+            reasoning_effort=effort,
+            max_tokens=max_tokens or spec.max_tokens,
             timeout=apply_retrieval_timeout(
                 spec, timeout, web_search=use_web_search
             ),
@@ -364,6 +380,7 @@ def prefer_reachable_frontier(
     web_search_model_ids: Optional[Set[str]] = None,
     timeout: Optional[int] = None,
     max_retries: Optional[int] = None,
+    reasoning_effort: str = "high",
 ) -> List[LLMClient]:
     """If the only selected model is frontier ChatGPT and it does not answer, use Claude.
 
@@ -401,4 +418,5 @@ def prefer_reachable_frontier(
         timeout=timeout,
         max_retries=max_retries,
         web_search_model_ids=web,
+        reasoning_effort=reasoning_effort,
     )
