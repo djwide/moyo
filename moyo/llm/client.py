@@ -93,9 +93,18 @@ _RETRYABLE_MARKERS = (
 )
 
 
+def _exception_text(exc: BaseException) -> str:
+    """Exception message plus its cause. OpenRouter hides 'Too Many Requests' on the cause."""
+    parts = [str(exc)]
+    cause = exc.__cause__
+    if cause is not None and cause is not exc:
+        parts.append(str(cause))
+    return " ".join(part for part in parts if part)
+
+
 def is_retryable_llm_error(exc: BaseException) -> bool:
     """Return True for transient rate-limit / overload / network errors."""
-    text = str(exc).lower()
+    text = _exception_text(exc).lower()
     if any(marker in text for marker in _NON_RETRYABLE_MARKERS):
         return False
     # Free-tier hard stop (Gemini often reports limit: 0 with a 429).
@@ -161,7 +170,17 @@ def retry_delay_seconds(exc: BaseException, attempt: int) -> float:
                 pass
 
     # Exponential backoff with light jitter: 1, 2, 4, ... capped.
-    return min((2 ** attempt) + random.uniform(0, 0.5), 60.0)
+    delay = min((2 ** attempt) + random.uniform(0, 0.5), 60.0)
+    status = getattr(exc, "status_code", None)
+    if status is None:
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None) if response is not None else None
+    blob = _exception_text(exc).lower()
+    rate_limited = status == 429 or "too many requests" in blob or "error code: 429" in blob
+    if rate_limited:
+        # Provider 429s during a fan-out need longer than a 1s first retry.
+        delay = min(max(delay, 4.0 * (2 ** attempt)), 60.0)
+    return delay
 
 
 # --- .env loading -----------------------------------------------------------
@@ -286,7 +305,7 @@ def _is_openai_max_completion_tokens_model(model: str) -> bool:
     name = (model or "").lower()
     if name.startswith(("o1", "o3", "o4")):
         return True
-    if name.startswith("gpt-5") or "/gpt-5" in name:
+    if name.startswith(("gpt-5", "gpt-6")) or "/gpt-5" in name or "/gpt-6" in name:
         return True
     return False
 
@@ -294,6 +313,16 @@ def _is_openai_max_completion_tokens_model(model: str) -> bool:
 def _is_openai_fixed_sampling_model(model: str) -> bool:
     """Models that reject non-default temperature / sampling knobs."""
     return _is_openai_max_completion_tokens_model(model)
+
+
+def _anthropic_api_model_name(model: str) -> str:
+    """Catalog ids use marketing dots; Anthropic's API uses hyphens.
+
+    ``claude-opus-5.5`` is the scan / storefront name. The Messages API
+    id is ``claude-opus-5-5`` (same for Sonnet 5.5 and Fable 5.2).
+    Already-hyphenated ids are unchanged.
+    """
+    return (model or "").replace(".", "-")
 
 
 def _is_anthropic_no_temperature_model(model: str) -> bool:
@@ -354,19 +383,42 @@ def _is_qwen_reasoning_model(model: str) -> bool:
     return "qwen3.8" in name or "qwen3-8" in name
 
 
+def _is_openrouter_mandatory_reasoning_model(model: str) -> bool:
+    """OpenRouter routes that refuse to turn reasoning off and hide the answer when the cap is tiny.
+
+    A 16-token probe finishes with ``finish_reason=length``, empty ``content``,
+    and the whole budget in ``reasoning``. ``effort: minimal`` plus a real
+    completion cap leaves visible text. Disabling reasoning is a 400.
+    """
+    name = (model or "").lower()
+    needles = (
+        "muse-spark",
+        "muse-ember",
+        "ergo-1",
+        "command-a",
+        "glm-5",
+        "inkling-2",
+        "minimax-m3",
+        "mistral-large-4",
+    )
+    return any(needle in name for needle in needles)
+
+
 def _is_reasoning_budget_model(model: str, base_url: Optional[str] = None) -> bool:
     """Models whose reasoning tokens share the completion budget with content."""
     if _is_gemini_model(model, base_url):
         return True
     if _is_openai_max_completion_tokens_model(model):
         return True
-    if _is_kimi_k3(model):
+    if _is_kimi_k25_or_k26(model) or _is_kimi_k3(model):
         return True
     if _is_deepseek_v4(model):
         return True
     if _is_anthropic_no_temperature_model(model):
         return True
     if _is_qwen_reasoning_model(model):
+        return True
+    if _is_openrouter_mandatory_reasoning_model(model):
         return True
     name = (model or "").lower()
     return "sonar-reasoning" in name
@@ -405,7 +457,7 @@ MIN_COMPLETION_TOKENS = 16
 MIN_REASONING_COMPLETION_TOKENS = 1024
 
 
-def _openai_extra_body_for_model(model: str) -> Dict[str, Any]:
+def _openai_extra_body_for_model(model: str, base_url: Optional[str] = None) -> Dict[str, Any]:
     """Provider-specific OpenAI-compatible request fields.
 
     Kimi K2.5/K2.6 default to thinking mode. Reasoning tokens count against
@@ -425,6 +477,8 @@ def _openai_extra_body_for_model(model: str) -> Dict[str, Any]:
         return {"enable_thinking": False}
     if _is_deepseek_v4(model):
         return {"reasoning": {"effort": "low"}}
+    if _is_openrouter_url(base_url) and _is_openrouter_mandatory_reasoning_model(model):
+        return {"reasoning": {"effort": "minimal"}}
     return {}
 
 
@@ -444,7 +498,7 @@ def _openai_create_extras(
     Anthropic use dedicated tool paths elsewhere in this module.
     """
     extras: Dict[str, Any] = {}
-    extra_body = dict(_openai_extra_body_for_model(model))
+    extra_body = dict(_openai_extra_body_for_model(model, base_url))
     if web_search:
         if _is_dashscope_url(base_url):
             extra_body["enable_search"] = True
@@ -603,6 +657,21 @@ def _extend_citations(out: List[str], seen: set[str], items: Any) -> None:
             continue
         seen.add(key)
         out.append(cite)
+
+
+def _format_moonshot_search_context(results: List[Dict[str, Any]]) -> str:
+    """Titles, URLs, and snippets from ``POST /v1/tools/search``."""
+    lines: List[str] = []
+    for index, row in enumerate(results[:8], start=1):
+        title = str(row.get("title") or "").strip()
+        url = str(row.get("url") or "").strip()
+        snippet = str(row.get("snippet") or "").strip()
+        if not (title or url or snippet):
+            continue
+        lines.append("\n".join(part for part in (f"{index}. {title}".strip(), url, snippet) if part))
+    if not lines:
+        return ""
+    return "Web search results:\n\n" + "\n\n".join(lines)
 
 
 def _append_source_lines(content: str, citations: List[str]) -> str:
@@ -1530,7 +1599,7 @@ class LLMClient:
             if system:
                 kwargs["system"] = system
             create_kwargs: Dict[str, Any] = {
-                "model": self.spec.model,
+                "model": _anthropic_api_model_name(self.spec.model),
                 "max_tokens": max_tokens,
                 "messages": [{"role": "user", "content": prompt}],
                 **kwargs,
@@ -1764,6 +1833,34 @@ class LLMClient:
 
         return self._text_from_stored_response(payload, _parse)
 
+    def _moonshot_search_results(self, query: str) -> List[Dict[str, Any]]:
+        """Moonshot web search. ``$web_search`` on chat completions was retired."""
+        import json
+        import urllib.error
+        import urllib.request
+
+        text = " ".join((query or "").split())[:400]
+        if not text:
+            return []
+        base = (self.spec.base_url or "https://api.moonshot.ai/v1").rstrip("/")
+        request = urllib.request.Request(
+            f"{base}/tools/search",
+            data=json.dumps({"text_query": text, "limit": 5}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.spec.api_key or ''}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as resp:
+                payload = json.loads(resp.read().decode("utf-8"))
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+            logger.warning("Moonshot web search failed; continuing without results: %s", exc)
+            return []
+        rows = payload.get("search_results") if isinstance(payload, dict) else None
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+
     def _complete_moonshot_with_web_search(
         self,
         prompt: str,
@@ -1773,95 +1870,45 @@ class LLMClient:
         max_tokens: int,
         use_max_completion_tokens: bool,
     ) -> str:
-        """Moonshot Kimi K2: declare ``$web_search`` and echo tool results server-side.
+        """Kimi K2: search via ``POST /v1/tools/search``, then answer without builtin tools.
 
-        Kimi K3 does not use this path: its tokenizer rejects the builtin tool
-        schema (HTTP 400 ``tokenization failed``).
+        ``builtin_function.$web_search`` on ``/v1/chat/completions`` returns HTTP 400.
+        Kimi K3 does not use this path.
         """
+        results = self._moonshot_search_results(prompt)
+        context = _format_moonshot_search_context(results)
+        user = f"{prompt.rstrip()}\n\n{context}" if context else prompt
         messages: List[Dict[str, Any]] = []
         if system:
             messages.append({"role": "system", "content": system})
-        messages.append({"role": "user", "content": prompt})
-        tools = [
-            {
-                "type": "builtin_function",
-                "function": {"name": "$web_search"},
-            }
+        messages.append({"role": "user", "content": user})
+        create_kwargs: Dict[str, Any] = {
+            "model": self.spec.model,
+            "messages": messages,
+        }
+        if (
+            use_max_completion_tokens
+            or _is_openai_max_completion_tokens_model(self.spec.model)
+            or _is_kimi_k3(self.spec.model)
+        ):
+            create_kwargs["max_completion_tokens"] = max_tokens
+        else:
+            create_kwargs["max_tokens"] = max_tokens
+        if temperature is not None and not _omit_temperature_for_model(self.spec.model):
+            create_kwargs["temperature"] = temperature
+        create_kwargs.update(
+            _openai_create_extras(self.spec.model, self.spec.base_url, web_search=False)
+        )
+        response = self._client.chat.completions.create(**create_kwargs)
+        message = response.choices[0].message if response.choices else None
+        content = _openai_message_text(message)
+        cites = [
+            str(row.get("url") or "").strip()
+            for row in results
+            if str(row.get("url") or "").strip()
         ]
-        last_content = ""
-        response = None
-        message = None
-        search_cites: List[str] = []
-        for _ in range(4):
-            create_kwargs: Dict[str, Any] = {
-                "model": self.spec.model,
-                "messages": messages,
-                "tools": tools,
-            }
-            if (
-                use_max_completion_tokens
-                or _is_openai_max_completion_tokens_model(self.spec.model)
-                or _is_kimi_k3(self.spec.model)
-            ):
-                create_kwargs["max_completion_tokens"] = max_tokens
-            else:
-                create_kwargs["max_tokens"] = max_tokens
-            if temperature is not None and not _omit_temperature_for_model(self.spec.model):
-                create_kwargs["temperature"] = temperature
-            create_kwargs.update(
-                _openai_create_extras(
-                    self.spec.model, self.spec.base_url, web_search=True
-                )
-            )
-            response = self._client.chat.completions.create(**create_kwargs)
-            self._store_provider_record(raw=response, content="")
-            message = response.choices[0].message if response.choices else None
-            if message is None:
-                break
-            last_content = _openai_message_text(message)
-            tool_calls = getattr(message, "tool_calls", None) or []
-            if not tool_calls:
-                return self._finish_moonshot_response(
-                    _append_source_lines(
-                        _with_provider_citations(last_content, response),
-                        search_cites,
-                    ),
-                    response,
-                    message,
-                )
-            assistant_msg: Dict[str, Any] = {
-                "role": "assistant",
-                "content": getattr(message, "content", None) or "",
-            }
-            serialized_calls = []
-            for call in tool_calls:
-                fn = getattr(call, "function", None)
-                serialized_calls.append(
-                    {
-                        "id": getattr(call, "id", ""),
-                        "type": getattr(call, "type", None) or "builtin_function",
-                        "function": {
-                            "name": getattr(fn, "name", "") if fn else "",
-                            "arguments": getattr(fn, "arguments", "") if fn else "",
-                        },
-                    }
-                )
-            assistant_msg["tool_calls"] = serialized_calls
-            messages.append(assistant_msg)
-            for call in serialized_calls:
-                arguments = str(call["function"]["arguments"] or "")
-                for match in re.finditer(r"https?://[^\s\"'\\]+", arguments):
-                    search_cites.append(match.group(0).rstrip(".,);]"))
-                messages.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": call["id"],
-                        "name": call["function"]["name"],
-                        "content": call["function"]["arguments"],
-                    }
-                )
         return self._finish_moonshot_response(
-            _append_source_lines(last_content, search_cites),
+            _append_source_lines(_with_provider_citations(content, response), cites),
             response,
             message,
         )

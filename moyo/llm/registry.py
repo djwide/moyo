@@ -3,6 +3,9 @@
 This module is the single place moyo decides *which* LLM is the "default" and
 *which* LLMs to fan a query out to during public exploration.
 
+``config/retrieval_llms.json`` is the catalog source of truth. MoyoMap menus
+and chat specs are generated from that file (``npm run models:catalog``).
+
 Hot-swapping the default model across moyo:
 
 - Persistent: set ``MOYO_LLM_PROVIDER`` / ``MOYO_LLM_MODEL`` /
@@ -164,6 +167,126 @@ def retrieval_model_id(spec: LLMSpec) -> str:
     return f"{provider}:{model}"
 
 
+# A MoyoMap names one OpenAI frontier. Astra is the default. Sol stays Sol when
+# an order asks for it. Either one falls back to Claude, never the scan list.
+OPENAI_ASTRA_MODEL_ID = "openai:gpt-6.2-astra"
+OPENAI_ASTRA_MODEL = "gpt-6.2-astra"
+OPENAI_SOL_MODEL_ID = "openai:gpt-6.2-sol"
+OPENAI_SOL_MODEL = "gpt-6.2-sol"
+# Single stand-in when the requested OpenAI frontier cannot be called.
+CLAUDE_FRONTIER_MODEL_ID = "anthropic:claude-opus-5.5"
+CLAUDE_FRONTIER_MODEL = "claude-opus-5.5"
+_OPENAI_SOL_IDS = {
+    OPENAI_SOL_MODEL_ID,
+    "openai:gpt-5.6-sol",
+}
+_CLAUDE_FRONTIER_IDS = {
+    CLAUDE_FRONTIER_MODEL_ID,
+    "anthropic:claude-opus-5",
+}
+
+
+def _spec_has_auth(spec: LLMSpec) -> bool:
+    from moyo.llm.client import llm_spec_has_auth
+
+    return llm_spec_has_auth(spec)
+
+
+def requested_openai_frontier_model(model_ids: Optional[List[str]]) -> Optional[str]:
+    """Model name when the run asked for only Astra or only Sol. Otherwise None."""
+    wanted = {str(x).strip() for x in (model_ids or []) if str(x).strip()}
+    if len(wanted) != 1:
+        return None
+    only = next(iter(wanted))
+    lowered = only.lower()
+    if only == OPENAI_ASTRA_MODEL_ID or "gpt-6.2-astra" in lowered or lowered in {
+        "chatgpt (openai gpt-6.2-astra)",
+        "gpt-6.2 astra",
+    }:
+        return OPENAI_ASTRA_MODEL
+    if only in _OPENAI_SOL_IDS or "gpt-6.2-sol" in lowered or lowered in {
+        "chatgpt (openai gpt-6.2-sol)",
+        "gpt-6.2 sol",
+    }:
+        return OPENAI_SOL_MODEL
+    return None
+
+
+def is_single_openai_frontier_request(model_ids: Optional[List[str]]) -> bool:
+    """True when a MoyoMap run asked only for Astra or only for Sol."""
+    return requested_openai_frontier_model(model_ids) is not None
+
+
+def _is_single_claude_frontier_request(wanted: Set[str]) -> bool:
+    if len(wanted) != 1:
+        return False
+    only = next(iter(wanted))
+    if only in _CLAUDE_FRONTIER_IDS:
+        return True
+    lowered = only.lower()
+    return "claude-opus-5.5" in lowered or lowered in {
+        "claude (anthropic opus 5.5)",
+        "claude opus 5.5",
+    }
+
+
+def _openai_frontier_spec(catalog: List[LLMSpec], model_name: str) -> Optional[LLMSpec]:
+    for spec in catalog:
+        if (spec.provider or "").lower() == "openai" and (spec.model or "").strip() == model_name:
+            return spec
+    default = default_spec()
+    if (default.provider or "").lower() == "openai" and (default.model or "").strip() == model_name:
+        return default
+    return None
+
+
+def _claude_frontier_spec(catalog: List[LLMSpec]) -> LLMSpec:
+    preferred = (CLAUDE_FRONTIER_MODEL, "claude-fable-5.2", "claude-opus-5")
+    by_model = {
+        (spec.model or "").strip(): spec
+        for spec in catalog
+        if (spec.provider or "").lower() == "anthropic"
+    }
+    for model in preferred:
+        spec = by_model.get(model)
+        if spec is not None and _spec_has_auth(spec):
+            return spec
+    for model in preferred:
+        spec = by_model.get(model)
+        if spec is not None:
+            return spec
+    return LLMSpec(
+        provider="anthropic",
+        model=CLAUDE_FRONTIER_MODEL,
+        label="Claude (Anthropic Opus 5.5)",
+        max_tokens=8192,
+        timeout=240,
+    )
+
+
+def single_frontier_specs(wanted: Set[str], catalog: List[LLMSpec]) -> Optional[List[LLMSpec]]:
+    """One model for a desk / default MoyoMap scan.
+
+    The requested OpenAI frontier (Astra or Sol) when that endpoint can
+    authenticate. Otherwise one Claude frontier model — never the scan list.
+    """
+    model_name = requested_openai_frontier_model(list(wanted))
+    if model_name is not None:
+        openai = _openai_frontier_spec(catalog, model_name)
+        if openai is not None and _spec_has_auth(openai):
+            return [openai]
+        claude = _claude_frontier_spec(catalog)
+        logger.warning(
+            "OpenAI frontier %s is not available; building this MoyoMap with %s",
+            model_name,
+            claude.label or claude.model,
+        )
+        return [claude]
+    if _is_single_claude_frontier_request(wanted):
+        return [_claude_frontier_spec(catalog)]
+    return None
+
+
 def get_retrieval_llms(
     model_ids: Optional[List[str]] = None,
     *,
@@ -178,6 +301,10 @@ def get_retrieval_llms(
     or label appears in that list are included (order preserved), including
     optional extras. Unknown ids are ignored. If nothing matches, falls back
     to the default (non-optional) configured set unless ``require_match``.
+
+    A request for only Astra (``openai:gpt-6.2-astra``) or only Sol
+    (``openai:gpt-6.2-sol``) stays that one model when it can authenticate,
+    otherwise Claude frontier. It does not expand to the default retrieval list.
 
     ``web_search_model_ids`` lists retrieval ids that should use hosted web
     search (300s timeout, or higher when ``timeout`` is set). Reasoning-budget
@@ -195,7 +322,12 @@ def get_retrieval_llms(
             for spec in specs
             if retrieval_model_id(spec) in wanted or (spec.label or "").strip() in wanted
         ]
-        if not filtered:
+        single = single_frontier_specs(wanted, specs)
+        if single is not None:
+            filtered = single
+            if wanted & web_search_wanted:
+                web_search_wanted.add(retrieval_model_id(single[0]))
+        elif not filtered:
             if require_match:
                 raise ValueError(
                     "No retrieval LLMs matched " + ", ".join(sorted(wanted))
@@ -223,3 +355,50 @@ def get_retrieval_llms(
             spec = replace(spec, max_retries=max(0, int(max_retries)))
         clients.append(LLMClient(spec))
     return clients
+
+
+def prefer_reachable_frontier(
+    clients: List[LLMClient],
+    model_ids: Optional[List[str]],
+    *,
+    web_search_model_ids: Optional[Set[str]] = None,
+    timeout: Optional[int] = None,
+    max_retries: Optional[int] = None,
+) -> List[LLMClient]:
+    """If the only selected model is frontier ChatGPT and it does not answer, use Claude.
+
+    Skipped in test mode so offline runs are not probed. A configured key is not
+    enough: the provider must accept a one-token call.
+    """
+    model_name = requested_openai_frontier_model(model_ids)
+    if model_name is None:
+        return clients
+    if len(clients) != 1 or (clients[0].spec.model or "").strip() != model_name:
+        return clients
+    try:
+        from moyo.llm.testing import is_test_mode
+
+        if is_test_mode():
+            return clients
+    except Exception:
+        pass
+    if os.environ.get("MOYO_CLOUD_TEST", "").strip().lower() in {"1", "true", "yes"}:
+        return clients
+    from moyo.publicside.gatherpublicsources.explorer import probe_llm
+
+    status = probe_llm(clients[0], use_cache=True)
+    if status.status == "ok":
+        return clients
+    logger.warning(
+        "OpenAI frontier did not answer (%s); building this MoyoMap with Claude frontier",
+        status.reason or status.status,
+    )
+    web = {str(x).strip() for x in (web_search_model_ids or set()) if str(x).strip()}
+    if web:
+        web.add(CLAUDE_FRONTIER_MODEL_ID)
+    return get_retrieval_llms(
+        [CLAUDE_FRONTIER_MODEL_ID],
+        timeout=timeout,
+        max_retries=max_retries,
+        web_search_model_ids=web,
+    )

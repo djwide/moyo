@@ -461,9 +461,21 @@ def test_opposition_defaults_web_search_to_selected_models():
             "product": "snapshot",
             "prompts": ["What do AI systems already know about Acme?"],
             "retrievalModels": ["grok-4.6"],
+            "source": "stripe_checkout",
         },
     )
-    assert cw._opposition_web_search_ids(org, org.retrieval_models) == set()
+    assert cw._opposition_web_search_ids(org, org.retrieval_models) == {"grok-4.6"}
+    map_run = cw.parse_order(
+        "ord_map",
+        {
+            "product": "snapshot",
+            "prompts": ["What do AI systems already know about Acme?"],
+            "retrievalModels": ["grok-4.6"],
+            "source": "moyomap",
+            "scanAudience": "organization",
+        },
+    )
+    assert cw._opposition_web_search_ids(map_run, map_run.retrieval_models) == set()
 
 
 def test_parse_storefront_order():
@@ -1187,11 +1199,86 @@ def test_moyomap_organize_applies_document_graph(tmp_path: Path, monkeypatch):
     )
     saved = json.loads(runs[0].artifacts["report_data.json"].read_text(encoding="utf-8"))
     assert "sections" not in saved
+    assert "map_collapse" not in saved
     layout = json.loads(runs[0].artifacts["tree_layout.json"].read_text(encoding="utf-8"))
     by_id = {node["id"]: node for node in layout["nodes"]}
     assert by_id["C0001"]["parent"] == "section:0"
     assert by_id["C0002"]["parent"] == "C0001"
     assert "edges" not in layout
+
+
+def test_collapse_organize_claims_merges_exact_text_without_a_model():
+    import cloud_worker as cw
+
+    report = cw.collapse_organize_claims(
+        {
+            "findings_all": [
+                {"claim_id": "C0001", "claim": "Acme exists.", "source_models": ["openai:gpt"]},
+                {"claim_id": "C0002", "claim": "Acme exists.", "source_models": ["anthropic:claude"]},
+            ]
+        },
+        [],
+    )
+    assert len(report["findings_all"]) == 1
+    assert report["findings"] == report["findings_all"]
+    assert report["map_collapse"]["collapsed"] is True
+    assert report["map_collapse"]["duplicate_count"] == 1
+    assert report["findings_all"][0]["source_models"] == ["openai:gpt", "anthropic:claude"]
+
+
+def test_moyomap_organize_collapses_when_asked(tmp_path: Path, monkeypatch):
+    import cloud_worker as cw
+    from reports.pipeline import organize
+
+    context = {
+        "projectId": "project_1",
+        "runId": "run_1",
+        "topic": "Acme",
+        "reportDataPath": "gs://senteguard-website-moyo-reports/moyomap-notes/project_1/run_1.json",
+        "reportDataSha256": "a" * 64,
+        "autoLabel": False,
+        "collapseClaims": True,
+    }
+    report = {
+        "findings_all": [
+            {"claim_id": "C0001", "claim": "Acme exists.", "source_models": ["openai:gpt"]},
+            {"claim_id": "C0002", "claim": "Acme exists.", "source_models": ["anthropic:claude"]},
+        ]
+    }
+
+    def fake_download(_bucket, _context):
+        return report
+
+    def fake_apply(run_dir, **_kwargs):
+        saved = json.loads((run_dir / "report_data.json").read_text(encoding="utf-8"))
+        assert len(saved["findings_all"]) == 1
+        (run_dir / "tree_layout.json").write_text("{}", encoding="utf-8")
+
+    monkeypatch.setattr(cw, "download_moyomap_report_data", fake_download)
+    monkeypatch.setattr(organize, "apply_document_graph", fake_apply)
+    import moyo.llm.utility as utility
+
+    monkeypatch.setattr(utility, "get_utility_llm", lambda: SimpleNamespace(complete=lambda _p, **_k: "{}"))
+    monkeypatch.setattr(cw, "build_evidence", lambda *_args, **_kwargs: {})
+
+    spec = cw.OrderSpec(
+        order_id="ord_map_organize_collapse",
+        prompts=["Organize claims about Acme into a claim tree."],
+        product="snapshot",
+        product_id="moyo_snapshot_raw",
+        generation_mode="moyomap_organize",
+        source="moyomap",
+        display_topic="Acme",
+        moyomap_organize_context=context,
+    )
+    runs = cw.run_moyomap_organize(
+        spec,
+        bucket=SimpleNamespace(name="senteguard-website-moyo-reports"),
+        work=tmp_path,
+    )
+    saved = json.loads(runs[0].artifacts["report_data.json"].read_text(encoding="utf-8"))
+    assert saved["map_collapse"]["duplicate_count"] == 1
+    assert len(saved["findings_all"]) == 1
 
 
 def test_moyomap_organize_attaches_to_prior_claims(tmp_path: Path, monkeypatch):
@@ -1463,6 +1550,8 @@ def test_normalize_moyomap_organize_context():
     )
     assert ok["reportDataPath"].endswith(".json")
     assert ok["priorClaims"] == []
+    assert ok["collapseClaims"] is False
+    assert ok["replyLanguage"] == ""
     attached = cw.normalize_moyomap_organize_context(
         {
             "projectId": "project_1",
@@ -1491,6 +1580,7 @@ def test_normalize_moyomap_extract_accepts_pdf_and_defaults_labels_off():
     assert context["textPath"].endswith(".pdf")
     assert context["autoLabel"] is False
     assert context["discussionImport"] is False
+    assert context["replyLanguage"] == ""
     assert context["priorClaims"] == []
     html = cw.normalize_moyomap_extract_context(
         {

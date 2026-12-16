@@ -44,3 +44,45 @@ def test_sidecar_keys_claims_and_sections(tmp_path: Path) -> None:
     assert payload["claims"]["C0001"]["claim"] == "Acme a ouvert un bureau."
     assert payload["sections"]["corporate filings"]["title"] == "Dépôts d'entreprise"
     assert translate_presentations("English", {"C0001": {"claim": "x"}}, complete=lambda _p: "{}") == {}
+
+
+def test_retries_ids_omitted_from_a_truncated_batch() -> None:
+    calls = {"n": 0}
+
+    def complete(prompt: str) -> str:
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return json.dumps({"C0001": {"claim": "Un", "title": None, "summary": None}})
+        assert "C0002" in prompt
+        assert "C0001" not in prompt
+        return json.dumps({"C0002": {"claim": "Deux", "title": None, "summary": None}})
+
+    rows = {
+        "C0001": {"claim": "One", "title": None, "summary": None},
+        "C0002": {"claim": "Two", "title": None, "summary": None},
+    }
+    out = translate_presentations("French", rows, complete=complete)
+    assert out["C0001"]["claim"] == "Un"
+    assert out["C0002"]["claim"] == "Deux"
+    assert calls["n"] == 2
+
+
+def test_retries_a_batch_whose_json_does_not_parse() -> None:
+    calls: list[str] = []
+
+    def complete(prompt: str) -> str:
+        calls.append(prompt)
+        if len(calls) == 1:
+            return '{"C0001": {"claim": "Un"'
+        if "C0002" not in prompt:
+            return json.dumps({"C0001": {"claim": "Un", "title": None, "summary": None}})
+        return json.dumps({"C0002": {"claim": "Deux", "title": None, "summary": None}})
+
+    rows = {
+        "C0001": {"claim": "One", "title": None, "summary": None},
+        "C0002": {"claim": "Two", "title": None, "summary": None},
+    }
+    out = translate_presentations("French", rows, complete=complete)
+    assert out["C0001"]["claim"] == "Un"
+    assert out["C0002"]["claim"] == "Deux"
+    assert len(calls) == 3

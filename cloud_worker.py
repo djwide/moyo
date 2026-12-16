@@ -844,6 +844,8 @@ def normalize_moyomap_organize_context(raw: Any) -> dict[str, Any]:
         "reportDataPath": report_data_path,
         "reportDataSha256": report_data_sha256,
         "autoLabel": raw.get("autoLabel") is True or raw.get("auto_label") is True,
+        "collapseClaims": raw.get("collapseClaims") is True or raw.get("collapse_claims") is True,
+        "replyLanguage": str(raw.get("replyLanguage") or raw.get("reply_language") or "").strip()[:40],
         "priorClaims": normalize_moyomap_prior_claims(raw.get("priorClaims")),
     }
 
@@ -890,6 +892,7 @@ def normalize_moyomap_extract_context(raw: Any) -> dict[str, Any]:
         "autoLabel": raw.get("autoLabel") is True or raw.get("auto_label") is True,
         "discussionImport": raw.get("discussionImport") is True
         or raw.get("discussion_import") is True,
+        "replyLanguage": str(raw.get("replyLanguage") or raw.get("reply_language") or "").strip()[:40],
         "priorClaims": normalize_moyomap_prior_claims(raw.get("priorClaims")),
     }
 
@@ -2182,6 +2185,60 @@ def apply_moyomap_claim_tree(
         write_flat_layout()
 
 
+def write_moyomap_presentation_sidecar(run_dir: Path, language: str) -> None:
+    """Write presentations.json when the map is not English. Failures stay non-fatal."""
+    language = str(language or "").strip()
+    if not language:
+        return
+    try:
+        from reports.pipeline.presentations import write_map_presentations
+
+        write_map_presentations(run_dir, language)
+    except Exception:
+        logger.exception("map presentation sidecar failed")
+
+
+def collapse_organize_claims(report: dict[str, Any], prior_claims: Any) -> dict[str, Any]:
+    """Same-fact collapse for an organize import. Survivors replace the finding list."""
+    from reports.pipeline.map_cluster import cluster_against_map
+    from reports.pipeline.organize import finding_rows
+
+    rows = finding_rows(report)
+    used: set[str] = set()
+    indexed: list[dict[str, Any]] = []
+    counter = 0
+    for row in rows:
+        item = dict(row)
+        claim_id = str(item.get("claim_id") or "").strip()
+        if not claim_id or claim_id in used:
+            counter += 1
+            while True:
+                claim_id = f"C{counter:04d}"
+                if claim_id not in used:
+                    break
+                counter += 1
+            item["claim_id"] = claim_id
+        used.add(claim_id)
+        indexed.append(item)
+    if not indexed:
+        collapsed = dict(report)
+        collapsed["map_collapse"] = {
+            "collapsed": True,
+            "duplicate_count": 0,
+            "anchor_updates": [],
+        }
+        return collapsed
+    survivors, _clusters, collapse = cluster_against_map(
+        indexed,
+        list(prior_claims or []),
+    )
+    updated = dict(report)
+    updated["findings_all"] = survivors
+    updated["findings"] = survivors
+    updated["map_collapse"] = collapse
+    return updated
+
+
 def apply_moyomap_scan_layout(
     spec: OrderSpec,
     run_dir: Path,
@@ -2210,15 +2267,7 @@ def apply_moyomap_scan_layout(
             fallback_flat=True,
             set_stage=set_stage,
         )
-    language = str(context.get("replyLanguage") or "").strip()
-    if not language:
-        return
-    try:
-        from reports.pipeline.presentations import write_map_presentations
-
-        write_map_presentations(run_dir, language)
-    except Exception:
-        logger.exception("map presentation sidecar failed")
+    write_moyomap_presentation_sidecar(run_dir, str(context.get("replyLanguage") or ""))
 
 
 def _run_one_prompt(
@@ -2641,13 +2690,20 @@ def _write_explore_sidecars(prompt_dir: Path, result: Any) -> None:
 def _opposition_web_search_ids(
     spec: OrderSpec, model_ids: list[str] | None
 ) -> set[str]:
-    """Opposition scans search the web unless a non-empty subset is chosen."""
+    """Moyo Scan searches the web unless a non-empty subset is stored.
+
+    A stored subset is honored. An empty list means every selected model
+    searches, including organization and personal scans. MoyoMap runs keep
+    an empty list as web search off, except opposition and political maps,
+    which still default to every selected model.
+    """
     explicit = {
         str(x).strip()
         for x in (spec.retrieval_web_search_models or [])
         if str(x).strip()
     }
-    if explicit or spec.scan_audience not in ("opposition", "political"):
+    map_run = (spec.source or "").strip().lower() == "moyomap"
+    if explicit or (map_run and spec.scan_audience not in ("opposition", "political")):
         return explicit
     wanted = [str(x).strip() for x in (model_ids or []) if str(x).strip()]
     if wanted:
@@ -3114,6 +3170,9 @@ def run_moyomap_extract(
         theme=prompt,
         document_import=True,
     )
+    write_moyomap_presentation_sidecar(
+        run_dir, str(spec.moyomap_extract_context.get("replyLanguage") or "")
+    )
     require_moyomap_extracted_claims(run_dir, prompt)
     evidence = build_evidence(run_dir, prompt=prompt)
     evidence["moyomap_extract"] = {
@@ -3176,6 +3235,8 @@ def run_moyomap_organize(
     run_id = f"{spec.order_id}__{slug}"
     run_dir = prompt_dir / "report_runs" / run_id
     run_dir.mkdir(parents=True, exist_ok=True)
+    if context.get("collapseClaims"):
+        report = collapse_organize_claims(report, context.get("priorClaims") or [])
     if not report.get("topic"):
         report["topic"] = topic
     (run_dir / "report_data.json").write_text(
@@ -3192,15 +3253,19 @@ def run_moyomap_organize(
     _progress(f"loaded {len(rows)} claims for grouping and claim-tree inference")
 
     prior = context.get("priorClaims") or []
-    apply_moyomap_claim_tree(
-        run_dir,
-        auto_label=bool(context.get("autoLabel")),
-        prior_claims=prior,
-        attach=bool(prior),
-        set_stage=set_stage,
-        theme=prompt,
-        document_import=True,
-    )
+    if context.get("collapseClaims") and not rows:
+        apply_moyomap_claim_tree(run_dir, stub_only=True, set_stage=set_stage)
+    else:
+        apply_moyomap_claim_tree(
+            run_dir,
+            auto_label=bool(context.get("autoLabel")),
+            prior_claims=prior,
+            attach=bool(prior),
+            set_stage=set_stage,
+            theme=prompt,
+            document_import=True,
+        )
+    write_moyomap_presentation_sidecar(run_dir, str(context.get("replyLanguage") or ""))
     evidence = build_evidence(run_dir, prompt=prompt)
     evidence["moyomap_organize"] = {
         "projectId": context.get("projectId"),
@@ -3271,14 +3336,18 @@ def run_moyo(
         "progress": _progress,
         **scan_fuzz_options(spec),
     }
-    from moyo.llm.registry import get_retrieval_llms
+    from moyo.llm.registry import get_retrieval_llms, prefer_reachable_frontier
     from moyo.llm.vertex import is_vertex_openai_url
 
-    explore_kwargs["retrieval_llms"] = get_retrieval_llms(
-        spec.retrieval_models or None,
-        web_search_model_ids=_opposition_web_search_ids(
-            spec, spec.retrieval_models or None
+    web_search_ids = _opposition_web_search_ids(spec, spec.retrieval_models or None)
+    explore_kwargs["retrieval_llms"] = prefer_reachable_frontier(
+        get_retrieval_llms(
+            spec.retrieval_models or None,
+            web_search_model_ids=web_search_ids,
+            **snapshot_scan_deadlines(spec.product),
         ),
+        spec.retrieval_models or None,
+        web_search_model_ids=web_search_ids,
         **snapshot_scan_deadlines(spec.product),
     )
     scan_llms = explore_kwargs["retrieval_llms"]
@@ -3614,7 +3683,7 @@ def _probe_llm_spec(spec: Any, *, extra: bool = False) -> dict[str, Any]:
         )
     try:
         client = LLMClient(spec)
-        text = client.complete("Reply with the single word OK.", max_tokens=16, retries=2)
+        text = client.complete("Reply with the single word OK.", max_tokens=16, retries=4)
         if (text or "").strip():
             return _check(check_id, str(label), ok=True, level="ok", detail="Accepted a 1-token probe.")
         return _check(
@@ -3777,7 +3846,8 @@ def probe_retrieval_llms() -> list[dict[str, Any]]:
             )
         ]
     checks: list[dict[str, Any]] = []
-    with ThreadPoolExecutor(max_workers=min(12, len(specs))) as pool:
+    # A wide fan-out makes OpenRouter 429 the slower providers (DeepSeek Chat).
+    with ThreadPoolExecutor(max_workers=min(4, len(specs))) as pool:
         futures = [
             pool.submit(
                 _probe_llm_spec,

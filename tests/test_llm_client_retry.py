@@ -7,6 +7,7 @@ import pytest
 from moyo.llm.client import (
     LLMClient,
     LLMSpec,
+    _anthropic_api_model_name,
     _anthropic_message_text,
     _citations_from_gemini_generate_content,
     _citations_from_response,
@@ -17,6 +18,7 @@ from moyo.llm.client import (
     _is_anthropic_no_temperature_model,
     _is_openai_max_completion_tokens_model,
     _omit_temperature_for_model,
+    _is_reasoning_budget_model,
     _openai_create_extras,
     _openai_extra_body_for_model,
     _openai_message_text,
@@ -71,6 +73,40 @@ def test_overloaded_and_503_are_retryable():
     )
 
 
+def test_rate_limit_without_status_code_retries_from_the_cause():
+    exc = Exception("Error code: 429 - Provider returned error")
+    exc.__cause__ = Exception("Client error '429 Too Many Requests' for url 'https://openrouter.ai/api/v1/chat/completions'")
+    assert is_retryable_llm_error(exc)
+    assert retry_delay_seconds(exc, 0) >= 4.0
+
+
+def test_openrouter_mandatory_reasoning_keeps_a_visible_answer_budget():
+    url = "https://openrouter.ai/api/v1"
+    models = (
+        "meta/muse-spark-open",
+        "meta/muse-ember",
+        "meta/muse-spark-1.3",
+        "amazon/ergo-1.0",
+        "cohere/command-a-plus",
+        "z-ai/glm-5.4",
+        "z-ai/glm-5.3-flash",
+        "thinkingmachines/inkling-2-mini",
+        "thinkingmachines/inkling-2-small",
+        "minimax/minimax-m3.1-flash",
+        "mistralai/mistral-large-4-0",
+    )
+    for model in models:
+        body = _openai_extra_body_for_model(model, url)
+        assert body["reasoning"] == {"effort": "minimal"}
+        extras = _openai_create_extras(model, url)
+        assert extras["extra_body"]["reasoning"] == {"effort": "minimal"}
+        assert _is_reasoning_budget_model(model, url)
+    assert _openai_extra_body_for_model("meta-llama/llama-4-maverick", url) == {}
+    assert _openai_extra_body_for_model("minimax/minimax-m4", url) == {}
+    assert _openai_extra_body_for_model("meta/muse-spark-open") == {}
+    assert _is_reasoning_budget_model("kimi-k2.6")
+
+
 def test_kimi_k26_disables_thinking_and_uses_non_thinking_temperature():
     assert _openai_extra_body_for_model("kimi-k2.6") == {"thinking": {"type": "disabled"}}
     assert _fixed_temperature_for_model("kimi-k2.6") == 0.6
@@ -86,7 +122,9 @@ def test_kimi_k26_disables_thinking_and_uses_non_thinking_temperature():
 
 def test_gpt5_uses_max_completion_tokens_and_omits_temperature():
     assert _is_openai_max_completion_tokens_model("gpt-5.6-sol") is True
+    assert _is_openai_max_completion_tokens_model("gpt-6.2-sol") is True
     assert _omit_temperature_for_model("gpt-5.6-sol") is True
+    assert _omit_temperature_for_model("gpt-6.2-sol") is True
     extras = _openai_create_extras("gpt-5.6-sol")
     assert extras.get("reasoning_effort") == "low"
 
@@ -94,6 +132,13 @@ def test_gpt5_uses_max_completion_tokens_and_omits_temperature():
 def test_claude_opus_5_omits_temperature():
     assert _is_anthropic_no_temperature_model("claude-opus-5") is True
     assert _omit_temperature_for_model("claude-opus-5") is True
+
+
+def test_anthropic_api_model_name_uses_hyphens():
+    assert _anthropic_api_model_name("claude-opus-5.5") == "claude-opus-5-5"
+    assert _anthropic_api_model_name("claude-sonnet-5.5") == "claude-sonnet-5-5"
+    assert _anthropic_api_model_name("claude-fable-5.2") == "claude-fable-5-2"
+    assert _anthropic_api_model_name("claude-opus-5-5") == "claude-opus-5-5"
 
 
 def test_openai_message_text_ignores_reasoning_content():
@@ -217,11 +262,40 @@ def test_complete_omits_temperature_for_opus_5(monkeypatch):
 
     monkeypatch.setattr(client, "_client", FakeClient())
     assert client.complete("hi", max_tokens=16, retries=0) == "OK"
+    assert captured["model"] == "claude-opus-5"
     assert "temperature" not in captured
     assert captured["max_tokens"] >= 1024
     assert captured["thinking"] == {"type": "disabled"}
     assert "output_config" not in captured
     assert captured["tools"][0]["type"] == "web_search_20250305"
+
+
+def test_complete_sends_hyphenated_anthropic_model_id(monkeypatch):
+    client = LLMClient(
+        LLMSpec(provider="anthropic", model="claude-opus-5.5", api_key="sk-test")
+    )
+    captured: dict = {}
+
+    class FakeMessages:
+        def create(self, **kwargs):
+            captured.update(kwargs)
+
+            class Block:
+                type = "text"
+                text = "OK"
+
+            class Resp:
+                content = [Block()]
+
+            return Resp()
+
+    class FakeClient:
+        messages = FakeMessages()
+
+    monkeypatch.setattr(client, "_client", FakeClient())
+    assert client.complete("hi", max_tokens=16, retries=0) == "OK"
+    assert client.spec.model == "claude-opus-5.5"
+    assert captured["model"] == "claude-opus-5-5"
 
 
 def test_complete_uses_responses_web_search_for_openai(monkeypatch):
@@ -520,7 +594,7 @@ def test_complete_kimi_k3_skips_builtin_web_search(monkeypatch):
     assert "max_tokens" not in captured
 
 
-def test_complete_kimi_k26_keeps_web_search_tools(monkeypatch):
+def test_complete_kimi_k26_searches_then_chats_without_builtin_tool(monkeypatch):
     client = LLMClient(
         LLMSpec(
             provider="custom",
@@ -532,8 +606,16 @@ def test_complete_kimi_k26_keeps_web_search_tools(monkeypatch):
     )
     captured: dict = {}
     monkeypatch.setattr(client, "_client", _fake_chat_client(captured))
-    assert client.complete("hi", max_tokens=16, retries=0) == "OK"
-    assert captured["tools"][0]["function"]["name"] == "$web_search"
+    monkeypatch.setattr(
+        client,
+        "_moonshot_search_results",
+        lambda _query: [{"title": "Source", "url": "https://example.com/a", "snippet": "A fact."}],
+    )
+    result = client.complete("hi", max_tokens=16, retries=0)
+    assert result.startswith("OK")
+    assert "https://example.com/a" in result
+    assert "tools" not in captured
+    assert "https://example.com/a" in captured["messages"][-1]["content"]
     assert captured.get("extra_body") == {"thinking": {"type": "disabled"}}
 
 
@@ -606,6 +688,128 @@ def test_get_retrieval_llms_uses_shared_timeouts_not_product(monkeypatch):
     plain = {c.spec.model: c for c in reg.get_retrieval_llms()}
     assert plain["qwen3.8-max"].spec.timeout == RETRIEVAL_TIMEOUT_REASONING
     assert not plain["qwen3.8-max"].spec.web_search
+
+
+def test_desk_map_stays_on_one_frontier_model(monkeypatch):
+    """A desk MoyoMap asks for GPT-6.2 Sol. A miss must not fan out to the retrieval list."""
+    from moyo.llm import registry as reg
+
+    llama = LLMSpec(
+        provider="custom",
+        model="meta-llama/llama-3.3-70b-instruct",
+        api_key="x",
+        label="Llama 3.3 70B Instruct",
+    )
+    sonnet = LLMSpec(
+        provider="anthropic",
+        model="claude-sonnet-4-6",
+        api_key="x",
+        label="Claude (Anthropic Sonnet)",
+    )
+    deepseek = LLMSpec(
+        provider="custom",
+        model="deepseek/deepseek-chat",
+        api_key="x",
+        label="DeepSeek Chat",
+    )
+    kimi = LLMSpec(
+        provider="custom",
+        model="kimi-k2.6",
+        api_key="x",
+        label="Kimi (Moonshot kimi-k2.6)",
+    )
+    maverick = LLMSpec(
+        provider="custom",
+        model="meta-llama/llama-4-maverick",
+        api_key="x",
+        label="Llama 4 Maverick",
+    )
+    sol = LLMSpec(
+        provider="openai",
+        model="gpt-6.2-sol",
+        api_key="sk-openai",
+        label="ChatGPT (OpenAI gpt-6.2-sol)",
+        max_tokens=8192,
+    )
+    astra = LLMSpec(
+        provider="openai",
+        model="gpt-6.2-astra",
+        api_key="sk-openai",
+        label="ChatGPT (OpenAI gpt-6.2-astra)",
+        max_tokens=8192,
+    )
+    opus = LLMSpec(
+        provider="anthropic",
+        model="claude-opus-5.5",
+        api_key="sk-ant",
+        label="Claude (Anthropic Opus 5.5)",
+        max_tokens=8192,
+    )
+    defaults = [llama, sonnet, deepseek, kimi, maverick]
+    catalog = [*defaults, sol, astra, opus]
+
+    def specs(*, include_optional=False):
+        return list(catalog if include_optional else defaults)
+
+    monkeypatch.setattr(reg, "get_retrieval_specs", specs)
+    monkeypatch.setattr(reg, "default_spec", lambda: LLMSpec(provider="openai", model="gpt-4o", api_key="x"))
+
+    chosen = reg.get_retrieval_llms(
+        ["openai:gpt-6.2-sol"],
+        web_search_model_ids={"openai:gpt-6.2-sol"},
+    )
+    assert [client.spec.model for client in chosen] == ["gpt-6.2-sol"]
+    assert chosen[0].spec.web_search is True
+
+    astra_only = reg.get_retrieval_llms(
+        ["openai:gpt-6.2-astra"],
+        web_search_model_ids={"openai:gpt-6.2-astra"},
+    )
+    assert [client.spec.model for client in astra_only] == ["gpt-6.2-astra"]
+    assert astra_only[0].spec.web_search is True
+
+    monkeypatch.setattr(reg, "_spec_has_auth", lambda spec: spec.model != "gpt-6.2-sol")
+    fallback = reg.get_retrieval_llms(
+        ["openai:gpt-6.2-sol"],
+        web_search_model_ids={"openai:gpt-6.2-sol"},
+    )
+    assert [client.spec.model for client in fallback] == ["claude-opus-5.5"]
+    assert fallback[0].spec.web_search is True
+
+    monkeypatch.setattr(reg, "_spec_has_auth", lambda spec: spec.model != "gpt-6.2-astra")
+    astra_fallback = reg.get_retrieval_llms(
+        ["openai:gpt-6.2-astra"],
+        web_search_model_ids={"openai:gpt-6.2-astra"},
+    )
+    assert [client.spec.model for client in astra_fallback] == ["claude-opus-5.5"]
+    assert [client.spec.model for client in astra_fallback] != [spec.model for spec in defaults]
+
+    fanout = reg.get_retrieval_llms(["not-a-real-model"])
+    assert [client.spec.model for client in fanout] == [spec.model for spec in defaults]
+
+    class Failed:
+        status = "fail"
+        reason = "model_not_found"
+
+    monkeypatch.setattr(reg, "_spec_has_auth", lambda spec: True)
+    monkeypatch.delenv("MOYO_CLOUD_TEST", raising=False)
+    monkeypatch.setattr("moyo.llm.testing.is_test_mode", lambda: False)
+    monkeypatch.setattr(
+        "moyo.publicside.gatherpublicsources.explorer.probe_llm",
+        lambda *_args, **_kwargs: Failed(),
+    )
+    probed = reg.prefer_reachable_frontier(
+        reg.get_retrieval_llms(["openai:gpt-6.2-sol"], web_search_model_ids={"openai:gpt-6.2-sol"}),
+        ["openai:gpt-6.2-sol"],
+        web_search_model_ids={"openai:gpt-6.2-sol"},
+    )
+    assert [client.spec.model for client in probed] == ["claude-opus-5.5"]
+    probed_astra = reg.prefer_reachable_frontier(
+        reg.get_retrieval_llms(["openai:gpt-6.2-astra"], web_search_model_ids={"openai:gpt-6.2-astra"}),
+        ["openai:gpt-6.2-astra"],
+        web_search_model_ids={"openai:gpt-6.2-astra"},
+    )
+    assert [client.spec.model for client in probed_astra] == ["claude-opus-5.5"]
 
 
 def test_complete_openai_skips_web_search_by_default(monkeypatch):

@@ -1,5 +1,5 @@
 {
-  "_comment": "Copy to config/retrieval_llms.json to configure the LLMs a naive-prompt exploration fans out to. Do not list local Ollama as a retrieval target (Ollama is for rewording/clustering only). api_key values of the form \"$ENV_VAR\" are read from the environment so secrets stay out of this file. Provider kinds: openai/anthropic = closed API, custom = open / self-hosted OpenAI-compatible endpoint, echo = offline stub.",
+  "_comment": "Example only. The live catalog is config/retrieval_llms.json (source of truth for MoyoMap; regenerate storefront with npm run models:catalog). Do not list local Ollama as a retrieval target. api_key values of the form \"$ENV_VAR\" are read from the environment. Provider kinds: openai/anthropic = closed API, custom = open / self-hosted OpenAI-compatible endpoint, echo = offline stub.",
   "retrieval_llms": [
     {
       "provider": "openai",

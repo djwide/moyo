@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Any, Callable
 
-BATCH = 12
+logger = logging.getLogger(__name__)
+
+# The cloud utility model is called with a ~1024 token cap unless this stage
+# overrides it. A batch of twelve claim/summary pairs overflows that cap, the
+# JSON is cut off, and the whole batch is dropped. Four pairs fit; the call
+# still asks for a much larger budget.
+BATCH = 4
+PRESENTATION_MAX_TOKENS = 8192
 
 _ENGLISH = {"", "english", "en", "eng"}
 
@@ -62,6 +70,47 @@ def _prompt(language: str, rows: dict[str, dict[str, Any]]) -> str:
     )
 
 
+def _apply_chunk(
+    language: str,
+    chunk: dict[str, dict[str, Any]],
+    translated: dict[str, dict[str, Any]],
+    *,
+    complete: Callable[[str], str],
+    batch: int,
+) -> None:
+    """Translate one chunk. A truncated reply is retried in smaller pieces."""
+    parsed = _load_object(complete(_prompt(language, chunk)))
+    missing: dict[str, dict[str, Any]] = {}
+    if not parsed:
+        missing = dict(chunk)
+    else:
+        for key, row in chunk.items():
+            if key not in parsed:
+                missing[key] = row
+                continue
+            presentation = _presentation(parsed.get(key))
+            if presentation:
+                translated[key] = presentation
+    if not missing or batch == 1:
+        return
+    next_batch = 1 if len(missing) == len(chunk) else min(batch, len(missing))
+    _translate_rows(language, missing, translated, complete=complete, batch=next_batch)
+
+
+def _translate_rows(
+    language: str,
+    rows: dict[str, dict[str, Any]],
+    translated: dict[str, dict[str, Any]],
+    *,
+    complete: Callable[[str], str],
+    batch: int,
+) -> None:
+    keys = list(rows)
+    for index in range(0, len(keys), batch):
+        chunk = {key: rows[key] for key in keys[index : index + batch]}
+        _apply_chunk(language, chunk, translated, complete=complete, batch=batch)
+
+
 def translate_presentations(
     language: str,
     rows: dict[str, dict[str, Any]],
@@ -72,16 +121,14 @@ def translate_presentations(
     if _english(language) or not rows:
         return {}
     translated: dict[str, dict[str, Any]] = {}
-    keys = list(rows)
-    for index in range(0, len(keys), BATCH):
-        chunk = {key: rows[key] for key in keys[index : index + BATCH]}
-        parsed = _load_object(complete(_prompt(language, chunk)))
-        if not parsed:
-            continue
-        for key in chunk:
-            presentation = _presentation(parsed.get(key))
-            if presentation:
-                translated[key] = presentation
+    _translate_rows(language, rows, translated, complete=complete, batch=BATCH)
+    missed = [key for key in rows if key not in translated]
+    if missed:
+        logger.warning(
+            "map presentation translation left %s of %s item(s) untranslated",
+            len(missed),
+            len(rows),
+        )
     return translated
 
 
@@ -143,7 +190,9 @@ def write_map_presentations(
         from moyo.llm.utility import get_utility_llm
 
         client = get_utility_llm()
-        complete = client.complete
+
+        def complete(prompt: str) -> str:
+            return client.complete(prompt, max_tokens=PRESENTATION_MAX_TOKENS)
     translated = translate_presentations(language, rows, complete=complete)
     if not translated:
         return None
