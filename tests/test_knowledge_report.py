@@ -356,13 +356,28 @@ def test_apply_fact_check_annotates_and_scores():
     assert "contradict" in fact_check_detail(summary)
 
 
-def test_apply_fact_check_without_judge_reports_unjudged(monkeypatch):
-    import pipeline.factcheck as fc
+def test_apply_fact_check_without_judge_reports_unjudged():
+    from moyo.llm.cross_provider import CheckerModel
 
-    monkeypatch.setattr(fc, "_default_judge", lambda: None)  # no utility model
-    findings = [{"claim_id": "C1", "claim": "x", "citations": ["https://a.example/"]}]
+    checker_pool = [
+        CheckerModel("anthropic:claude-opus-5.5", "anthropic"),
+    ]
+    findings = [
+        {
+            "claim_id": "C1",
+            "claim": "x",
+            "source_models": ["GPT-5"],
+            "citations": ["https://a.example/"],
+        }
+    ]
     page = PageProbe(http_status=200, text="a long enough page body " * 10)
-    summary = fc.apply_fact_check({"findings": findings}, fetch=lambda u: page, config={})
+    summary = apply_fact_check(
+        {"findings": findings},
+        fetch=lambda u: page,
+        config={},
+        judge_factory=lambda _provider, _model: None,
+        checker_pool=checker_pool,
+    )
     row = summary["checks"][0]
     assert row["outcome"] == "unreadable" and "not judged" in row["rationale"]
     assert summary["judged"] == 0 and summary["accuracy"] is None
