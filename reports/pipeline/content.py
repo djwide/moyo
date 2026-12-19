@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from graphics.style import format_source_cite, full_model_name, short_model_name
+from .knowledge_content import knowledge_content
 from .cluster import dedupe_findings_by_group, present_id
 from pipeline.graphics import ASSET_NAMES
 from pipeline.model_dossiers import build_model_dossiers
@@ -577,6 +578,24 @@ def _brief_package(
 
 
 _SIGNIFICANCE_RANK = {"High": 0, "Medium": 1, "Low": 2}
+_KNOWLEDGE_SHORT = {"recalled": "Known", "retrieved": "Found", "inferred": "Inferred"}
+_CHECK_SHORT = (
+    ("supported", "Source confirms"),
+    ("partial", "Source partly confirms"),
+    ("contradicted", "Source contradicts"),
+    ("unsupported", "Source does not support"),
+    ("fabricated", "Cited site does not exist"),
+    ("broken", "Cited link broken"),
+)
+
+
+def _citation_check_short(finding: dict[str, Any]) -> str:
+    """Best citation-check outcome for one finding, as a short label."""
+    outcomes = {str(c.get("outcome") or "") for c in finding.get("citation_checks") or []}
+    for key, label in _CHECK_SHORT:
+        if key in outcomes:
+            return label
+    return ""
 
 
 def _claim_inventory(
@@ -593,6 +612,8 @@ def _claim_inventory(
             "models": ", ".join(finding_models(f, aliases)),
             "n_models": model_count(f, aliases),
             "source_refs": list(f.get("source_refs") or []),
+            "knowledge": _KNOWLEDGE_SHORT.get(str(f.get("knowledge_mode") or ""), ""),
+            "citation_check": _citation_check_short(f),
         }
         for f in findings
     ]
@@ -1489,6 +1510,11 @@ def build_content_doc(
             "company_logo": "assets/company-logo.svg",
             **{k: f"assets/{v}" for k, v in ASSET_NAMES.items()},
         },
+        **knowledge_content(
+            report_data,
+            aliases=alias_map,
+            assets={k: f"assets/{v}" for k, v in ASSET_NAMES.items()},
+        ),
     }
 
 

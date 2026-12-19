@@ -154,6 +154,64 @@ def parse_executive_payload(raw: Any) -> dict[str, Any]:
     }
 
 
+def _knowledge_digest(report_data: dict[str, Any]) -> dict[str, Any]:
+    """Known / found / inferred counts for the narrative (no claim text)."""
+    profile = report_data.get("knowledge") or {}
+    if not profile:
+        return {}
+    return {
+        "known_from_memory": (profile.get("modes") or {}).get("recalled", 0),
+        "found_by_web_search": (profile.get("modes") or {}).get("retrieved", 0),
+        "inferred": (profile.get("modes") or {}).get("inferred", 0),
+        "consensus_findings": (profile.get("consensus") or {}).get("consensus", 0),
+        "models_answering": profile.get("models_answering", 0),
+        "probes_used": bool(profile.get("probes_used")),
+        "top_inferences": [
+            {"claim_id": row.get("claim_id"), "models": row.get("models")}
+            for row in (profile.get("inferences") or [])[:3]
+        ],
+    }
+
+
+def _citation_digest(report_data: dict[str, Any]) -> dict[str, Any]:
+    summary = report_data.get("citation_check") or {}
+    if not summary.get("checked"):
+        return {}
+    return {
+        "checked": summary.get("checked"),
+        "totals": summary.get("totals"),
+        "accuracy": summary.get("accuracy"),
+        "by_model": [
+            {"model": row.get("model"), "accuracy": row.get("accuracy"), "checked": row.get("checked")}
+            for row in summary.get("by_model") or []
+        ],
+        "failed_claim_ids": [
+            row.get("claim_id")
+            for row in summary.get("checks") or []
+            if row.get("outcome") in {"contradicted", "unsupported", "fabricated"}
+        ][:8],
+    }
+
+
+def _companion_digest(report_data: dict[str, Any]) -> dict[str, Any]:
+    """``disagreements`` / ``bad_citations`` from the companion maps, if any."""
+    from .companion_maps import companion_digest
+
+    digest = companion_digest(report_data)
+    if not digest:
+        return {}
+    return {
+        "disagreements": {
+            "contested_claims": digest["disagreements"],
+            "contest_rate_by_model": digest["contest_rates"],
+        },
+        "bad_citations": {
+            "by_model": digest["bad_citations"],
+            "no_independent_checker": digest["no_independent_checker"],
+        },
+    }
+
+
 def synthesize(
     report_data: dict[str, Any],
     *,
@@ -185,6 +243,9 @@ def synthesize(
         "chains": report_data.get("chains", [])[:5],
         "followups": report_data.get("followups", [])[:5],
         "model_contrast": report_data.get("model_contrast") or {},
+        "knowledge": _knowledge_digest(report_data),
+        "citation_check": _citation_digest(report_data),
+        **_companion_digest(report_data),
     }
     exec_path = prompts_dir / Path(
         config.get("executive_prompt", "prompts/executive_summary.md")

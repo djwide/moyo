@@ -323,6 +323,16 @@ class OrderSpec:
     moyomap_report_context: dict[str, Any] = field(default_factory=dict)
     moyomap_extract_context: dict[str, Any] = field(default_factory=dict)
     moyomap_organize_context: dict[str, Any] = field(default_factory=dict)
+    # Recall (closed-book) + inference probes per model. See explorer.knowledge_probe_seeds.
+    knowledge_probes: bool = False
+    # Storage folder of an earlier order on the same topic, for drift.
+    drift_baseline_folder: str | None = None
+    # Filled at run time: retrieval labels that used hosted web search.
+    web_search_labels: list[str] = field(default_factory=list)
+    # Companion MoyoMaps sliced from this scan (None = default on, False = off).
+    companion_maps: bool | None = None
+    # Admin comp order asked for a fresh build (no reuse of a hosted report).
+    force_fresh: bool = False
 
     def __post_init__(self) -> None:
         folder = (self.storage_folder or "").strip().strip("/")
@@ -1399,7 +1409,80 @@ def parse_order(order_id: str, data: dict[str, Any] | None) -> OrderSpec:
         moyomap_organize_context=normalize_moyomap_organize_context(
             _first(data, "moyoMapOrganize", "moyo_map_organize", default={})
         ),
+        knowledge_probes=resolve_knowledge_probes(
+            _first(data, "knowledgeProbes", "knowledge_probes", default=None),
+            moyomap_scan=moyomap_scan,
+        ),
+        drift_baseline_folder=normalize_drift_baseline(
+            _first(data, "driftBaselineFolder", "drift_baseline_folder", default=None)
+        ),
+        companion_maps=normalize_companion_maps_flag(
+            _first(data, "companionMaps", "companion_maps", default=None)
+        ),
+        force_fresh=bool(_coerce_bool(_first(data, "forceFresh", "force_fresh", default=None))),
     )
+
+
+def normalize_companion_maps_flag(raw: Any) -> bool | None:
+    """``False`` turns companion maps off. A list means they were built before."""
+    if isinstance(raw, list):
+        return True
+    value = _coerce_bool(raw)
+    return value if value is not None else None
+
+
+_STORAGE_FOLDER_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,200}")
+
+
+def resolve_knowledge_probes(raw: Any, *, moyomap_scan: bool) -> bool:
+    """Storefront scans run recall + inference probes unless turned off.
+
+    MoyoMap graph scans stay single-seed. ``MOYO_KNOWLEDGE_PROBES=0`` disables
+    probes everywhere (cost kill switch); an explicit order value wins otherwise.
+    """
+    env = (os.environ.get("MOYO_KNOWLEDGE_PROBES") or "").strip().lower()
+    if env in {"0", "false", "no", "off"}:
+        return False
+    explicit = _coerce_bool(raw)
+    if explicit is not None:
+        return explicit
+    return not moyomap_scan
+
+
+def normalize_drift_baseline(raw: Any) -> str | None:
+    """A prior order's storage folder (one path segment, no traversal)."""
+    text = str(raw or "").strip().strip("/")
+    if not text or not _STORAGE_FOLDER_RE.fullmatch(text) or ".." in text:
+        return None
+    return text
+
+
+def download_drift_baseline(folder: str, slug: str, dest: Path) -> Path | None:
+    """Fetch ``report_data.json`` of the baseline order. Missing → no drift."""
+    if _skip_firebase():
+        return None
+    try:
+        _db, bucket, _fs = _init_firebase()
+    except Exception:
+        logger.exception("drift baseline: storage unavailable")
+        return None
+    if bucket is None:
+        return None
+    for name in (
+        f"reports/{folder}/report_data.json",
+        f"reports/{folder}/{slug}/report_data.json",
+    ):
+        try:
+            blob = bucket.blob(name)
+            if not blob.exists():
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            blob.download_to_filename(str(dest))
+            return dest
+        except Exception:
+            logger.exception("drift baseline download failed for %s", name)
+    logger.warning("drift baseline %s has no report_data.json", folder)
+    return None
 
 
 def work_dir_for(order_id: str) -> Path:
@@ -2005,6 +2088,7 @@ def collect_artifacts(work: Path, run_dir: Path, product: str) -> dict[str, Path
         "basis-report.html": output / "basis-report.html",
         "report_data.json": run_dir / "report_data.json",
         "tree_layout.json": run_dir / "tree_layout.json",
+        "companion_maps.json": run_dir / "companion_maps.json",
         "support_result.json": work / "support_result.json",
         "presentations.json": run_dir / "presentations.json",
         "claims.jsonl": run_dir / "claims.jsonl",
@@ -2079,6 +2163,19 @@ def _write_report_config(
     if extract_prompt:
         cfg.setdefault("extract", {})
         cfg["extract"]["prompt"] = extract_prompt
+    knowledge = cfg.setdefault("knowledge", {})
+    knowledge["web_search_models"] = list(spec.web_search_labels or [])
+    knowledge["probes_enabled"] = bool(
+        spec.knowledge_probes and not is_moyomap_map_pipeline(spec)
+    )
+    # Map report builds re-read stored findings; search use is unknown there.
+    knowledge["unknown_without_signal"] = spec.generation_mode == "moyomap_report"
+    if spec.drift_baseline_folder and not is_moyomap_map_pipeline(spec):
+        baseline = download_drift_baseline(
+            spec.drift_baseline_folder, work.name, work / "drift_baseline.json"
+        )
+        if baseline is not None:
+            cfg.setdefault("drift", {})["baseline"] = str(baseline)
     if is_moyomap_map_pipeline(spec):
         context = spec.moyomap_context or {}
         cfg["moyomap"] = {
@@ -2277,6 +2374,112 @@ def apply_moyomap_scan_layout(
     write_moyomap_presentation_sidecar(run_dir, str(context.get("replyLanguage") or ""))
 
 
+@dataclass
+class CompanionContext:
+    """What the companion-map step needs from ``run_order``."""
+
+    bucket: Any | None
+    mark: Callable[[dict[str, Any]], None]
+
+
+def run_companion_step(
+    spec: OrderSpec,
+    *,
+    run_dir: Path,
+    cfg_path: Path,
+    prompt: str,
+    ctx: CompanionContext,
+    progress: Callable[[str], None],
+    set_stage: Callable[[str], None],
+    client: Any = None,
+    builder_factory: Callable[..., Any] | None = None,
+) -> Path | None:
+    """Build companion MoyoMaps from this scan's results. Never blocks the report.
+
+    Runs after ``score``: organizes ``tree_layout.json``, runs the
+    cross-provider citation fact-check (the maps inherit it), uploads the scan
+    artifacts so the website can slice them, then builds, deep-dives, and
+    checks the maps through the MoyoMap API and writes ``companion_maps.json``.
+    A rebuild that already has ``companion_maps.json`` reuses it.
+    """
+    from moyo.companion_build import (
+        COMPANION_FILE,
+        CompanionBuilder,
+        companion_skip_reason,
+        order_companion_maps,
+        write_companion_maps,
+    )
+    from moyo.moyomap_client import MoyoMapClient
+
+    existing = run_dir / COMPANION_FILE
+    if existing.is_file():
+        progress("companion maps: reusing companion_maps.json")
+        return existing
+    client = client if client is not None else MoyoMapClient.from_env()
+    reason = companion_skip_reason(
+        spec.companion_maps,
+        has_client=client is not None,
+        map_pipeline=is_moyomap_map_pipeline(spec),
+        prompt_count=len(spec.prompts),
+    )
+    if reason is None and ctx.bucket is None:
+        reason = "no Storage bucket to share the scan with the map API"
+    if reason:
+        progress(f"companion maps skipped: {reason}")
+        return None
+    set_stage("building_maps")
+    try:
+        from reports.build_report import (
+            _load_config,
+            apply_citation_fact_check,
+            ensure_tree_layout,
+        )
+
+        cfg = _load_config(cfg_path)
+        ensure_tree_layout(run_dir, cfg, dry_run=False)
+        report_path = run_dir / "report_data.json"
+        report_data = json.loads(report_path.read_text(encoding="utf-8"))
+        apply_citation_fact_check(report_data, cfg, dry_run=False)
+        report_path.write_text(
+            json.dumps(report_data, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
+        layout_path = run_dir / "tree_layout.json"
+        tree_layout = (
+            json.loads(layout_path.read_text(encoding="utf-8"))
+            if layout_path.is_file()
+            else {}
+        )
+        prefix = spec.reports_prefix()
+        _upload_files(
+            ctx.bucket,
+            [
+                (f"{prefix}/{name}", run_dir / name)
+                for name in ("report_data.json", "tree_layout.json", "claims.jsonl")
+            ],
+        )
+        topic = (spec.display_topic or "").strip() or prompt
+        make = builder_factory or CompanionBuilder
+        builder = make(
+            client,
+            order_id=spec.order_id,
+            topic=topic,
+            progress=progress,
+            retrieval_models=list(spec.retrieval_models or []),
+        )
+        payload = builder.build(report_data, tree_layout)
+        path = write_companion_maps(run_dir, payload)
+        ctx.mark({"companionMaps": order_companion_maps(payload)})
+        progress(
+            f"companion maps: {len(payload.get('maps') or [])} map(s), "
+            f"{len(payload.get('errors') or [])} issue(s)"
+        )
+        return path
+    except Exception as exc:  # never block the report on companion maps
+        logger.warning("companion maps failed for %s: %s", spec.order_id, exc, exc_info=True)
+        progress(f"companion maps failed: {exc}")
+        return None
+
+
 def _run_one_prompt(
     spec: OrderSpec,
     *,
@@ -2287,6 +2490,7 @@ def _run_one_prompt(
     test_mode: bool,
     progress: Callable[[str], None],
     set_stage: Callable[[str], None] | None = None,
+    companion: "CompanionContext | None" = None,
 ) -> PromptRun:
     from moyo.publicside.gatherpublicsources.explorer import explore_and_save
     from reports.build_report import main as build_report_main
@@ -2311,6 +2515,7 @@ def _run_one_prompt(
             set_stage=set_stage,
             explore_and_save=explore_and_save,
             build_report_main=build_report_main,
+            companion=companion,
         )
 
 
@@ -2328,6 +2533,7 @@ def _run_one_prompt_logged(
     set_stage: Callable[[str], None] | None,
     explore_and_save: Any,
     build_report_main: Any,
+    companion: "CompanionContext | None" = None,
 ) -> PromptRun:
     def _stage(name: str) -> None:
         if set_stage:
@@ -2392,11 +2598,28 @@ def _run_one_prompt_logged(
         f"[{index}/{len(spec.prompts)}] build_report {spec.product}"
         + (f" stop-after={stop_after}" if stop_after else "")
     )
-    rc = build_report_main(argv)
+    run_dir = prompt_dir / "report_runs" / run_id
+    if companion is not None and not stop_after and not test_mode:
+        # Companion maps slice this scan's scored results, so the build pauses
+        # after score, builds and checks the maps, then resumes at synthesize.
+        rc = build_report_main([*argv, "--stop-after", "score"])
+        if rc != 0:
+            raise RuntimeError(f"build_report exited with {rc} for {prompt!r}")
+        run_companion_step(
+            spec,
+            run_dir=run_dir,
+            cfg_path=cfg_path,
+            prompt=prompt,
+            ctx=companion,
+            progress=progress,
+            set_stage=_stage,
+        )
+        _stage("generating_report")
+        rc = build_report_main([*argv, "--from-stage", "synthesize"])
+    else:
+        rc = build_report_main(argv)
     if rc != 0:
         raise RuntimeError(f"build_report exited with {rc} for {prompt!r}")
-
-    run_dir = prompt_dir / "report_runs" / run_id
     apply_moyomap_scan_layout(spec, run_dir, set_stage=_stage)
     if is_moyomap_map_pipeline(spec) and not test_mode:
         require_moyomap_extracted_claims(run_dir, prompt, prompt_dir=prompt_dir)
@@ -2430,6 +2653,8 @@ REBUILD_STAGE_FILES = (
     "report.md",
     "report.yaml",
     "report_data.json",
+    "tree_layout.json",
+    "companion_maps.json",
     "claims.jsonl",
     "chunks.jsonl",
     "exploration.md",
@@ -2459,6 +2684,48 @@ def download_order_prefix(bucket, folder: str, dest: Path) -> Path:
             f"No artifacts in gs://{bucket.name}/{prefix} to rebuild from."
         )
     return dest
+
+
+def is_moyomap_section_node(node: dict[str, Any]) -> bool:
+    """Section (theme) nodes: id ``section_…`` or ``finding.section``."""
+    finding = node.get("finding")
+    return str(node.get("nodeId") or "").startswith("section_") or (
+        isinstance(finding, dict) and finding.get("section") is True
+    )
+
+
+def moyomap_snapshot_tree_layout(
+    snapshot: dict[str, Any], claims: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """tree_layout.json mirroring the customer's map, for the PDF map exhibits."""
+    claim_ids = {
+        str(row.get("moyomap_node_id") or "") for row in claims if row.get("moyomap_node_id")
+    }
+    nodes: list[dict[str, Any]] = []
+    section_ids: set[str] = set()
+    for node in snapshot.get("nodes") or []:
+        if not isinstance(node, dict) or not is_moyomap_section_node(node):
+            continue
+        node_id = str(node.get("nodeId") or "").strip()
+        title = str(node.get("title") or node.get("claim") or "").strip()[:200]
+        if node_id and title:
+            section_ids.add(node_id)
+            nodes.append({"id": node_id, "kind": "section", "title": title, "parent": "root", "depth": 1})
+    for row in claims:
+        node_id = str(row.get("moyomap_node_id") or "").strip()
+        if not node_id:
+            continue
+        parent = str(row.get("moyomap_parent_id") or "").strip()
+        if parent not in claim_ids and parent not in section_ids:
+            parent = "root"
+        nodes.append({"id": node_id, "kind": "claim", "parent": parent})
+    return {
+        "version": 1,
+        "topic": str(snapshot.get("topic") or ""),
+        "root": "root",
+        "nodes": nodes,
+        "source": "moyomap_snapshot",
+    }
 
 
 def compile_moyomap_snapshot_claims(
@@ -2502,6 +2769,8 @@ def compile_moyomap_snapshot_claims(
         if mode == "followup_only" and source_action == "initial":
             continue
         node_id = str(node.get("nodeId") or "").strip()
+        if is_moyomap_section_node(node):
+            continue  # theme headings are map structure, not findings
         claim = str(node.get("claim") or "").strip()
         if (
             not node_id
@@ -2974,6 +3243,11 @@ def run_moyomap_report(
         "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in claims),
         encoding="utf-8",
     )
+    # PDF map exhibits follow the customer's own map structure.
+    (run_dir / "tree_layout.json").write_text(
+        json.dumps(moyomap_snapshot_tree_layout(snapshot, claims), ensure_ascii=False),
+        encoding="utf-8",
+    )
     exploration = prompt_dir / "exploration.md"
     exploration.write_text(
         f"# Topic exploration: {prompt}\n\n"
@@ -3309,6 +3583,7 @@ def run_moyo(
     work: Path | None = None,
     progress: Callable[[str], None] | None = None,
     set_stage: Callable[[str], None] | None = None,
+    companion: "CompanionContext | None" = None,
 ) -> list[PromptRun]:
     """Explore and build one report product per prompt."""
     work = work or work_dir_for(spec.order_id)
@@ -3373,6 +3648,12 @@ def run_moyo(
         dest = llm.spec.base_url or llm.spec.provider
         via = "vertex" if is_vertex_openai_url(llm.spec.base_url) else llm.spec.provider
         _progress(f"scan retrieval LLM {llm.label}: {llm.spec.model} via {via} ({dest})")
+    spec.web_search_labels = [
+        llm.label for llm in scan_llms if getattr(llm.spec, "web_search", False)
+    ]
+    if spec.knowledge_probes and not is_moyomap_map_pipeline(spec):
+        explore_kwargs["knowledge_probes"] = True
+        _progress("knowledge probes on: closed-book recall + inference per model")
     if spec.strategies:
         explore_kwargs["strategies"] = spec.strategies
     if spec.workers is not None:
@@ -3395,6 +3676,7 @@ def run_moyo(
                 test_mode=test_mode,
                 progress=_progress,
                 set_stage=set_stage,
+                companion=companion,
             )
         )
     _progress(f"finished {len(runs)} report(s)")
@@ -4284,7 +4566,12 @@ def run_order(order_id: str, *, already_claimed: bool = False) -> int:
             runs = run_rebuild(spec, bucket=bucket, work=work)
             uploaded = _upload_runs(bucket, spec, runs, work=work)
         else:
-            runs = run_moyo(spec, work=work, set_stage=_set_stage)
+            runs = run_moyo(
+                spec,
+                work=work,
+                set_stage=_set_stage,
+                companion=CompanionContext(bucket=bucket, mark=_mark),
+            )
             if bucket is not None:
                 uploaded = _upload_runs(bucket, spec, runs, work=work)
             else:

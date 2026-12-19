@@ -394,6 +394,8 @@ def _normalize_claim(
         "raw_end_line": max(start, end),
         "language": chunk.language,
         "chunk_id": chunk.chunk_id,
+        # Probe that produced the answer (original / paraphrase / recall / infer).
+        "strategy": getattr(chunk, "strategy", None),
         # Real-world citations for this claim: reference markers in its own
         # excerpt first, then LLM picks, then the chunk's Sources list.
         "citations": resolve_claim_citations(

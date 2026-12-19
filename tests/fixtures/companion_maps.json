@@ -1,0 +1,2700 @@
+{
+ "version": 1,
+ "orderId": "fixture-theranos",
+ "topic": "Theranos",
+ "checkerPool": [
+  {
+   "model": "GPT-5.2",
+   "provider": "openai"
+  },
+  {
+   "model": "Claude Opus 5.5",
+   "provider": "anthropic"
+  },
+  {
+   "model": "Gemini 3.1 Pro",
+   "provider": "google"
+  },
+  {
+   "model": "Grok 4.5",
+   "provider": "xai"
+  }
+ ],
+ "maps": [
+  {
+   "kind": "model",
+   "label": "ChatGPT view",
+   "model": "ChatGPT (OpenAI gpt-4o)",
+   "provider": "openai",
+   "theme": null,
+   "sectionId": null,
+   "mapId": "map001companion",
+   "href": "https://moyomap.com/workspace?project=map001companion",
+   "status": "ready",
+   "expansion": null,
+   "claims": [
+    {
+     "id": "m1_t0",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Product details",
+     "title": "Product details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0185",
+     "parentId": "m1_t0",
+     "depth": 2,
+     "claim": "Internal documents and whistleblower testimonies indicated data manipulation to hide inaccuracies in Theranos' test results.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_t1",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Regulatory issues",
+     "title": "Regulatory issues",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0177",
+     "parentId": "m1_t1",
+     "depth": 2,
+     "claim": "The CMS found significant deficiencies in Theranos' Newark, California lab in 2015.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0183",
+     "parentId": "m1_t0",
+     "depth": 2,
+     "claim": "Insiders revealed that Theranos often used traditional machines from other manufacturers for many tests, despite promoting its \"Edison\" device.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0184",
+     "parentId": "m1_t0",
+     "depth": 2,
+     "claim": "Internal documents and whistleblower testimonies indicated frequent quality control failures at Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_t2",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Whistleblower accounts",
+     "title": "Whistleblower accounts",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0180",
+     "parentId": "m1_t2",
+     "depth": 2,
+     "claim": "Tyler Shultz reported concerns about the accuracy and reliability of Theranos' tests.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_t3",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Major controversies",
+     "title": "Major controversies",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0019",
+     "parentId": "m1_t3",
+     "depth": 2,
+     "claim": "Elizabeth Holmes was charged with fraud by the SEC in 2018.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_t4",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Legal financial issues",
+     "title": "Legal financial issues",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0029",
+     "parentId": "m1_t4",
+     "depth": 2,
+     "claim": "Elizabeth Holmes was found guilty on four counts of fraud in January 2022.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_t5",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Proprietary adjacent",
+     "title": "Proprietary adjacent",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0037",
+     "parentId": "m1_t5",
+     "depth": 2,
+     "claim": "Elizabeth Holmes and Ramesh Balwani were charged with wire fraud and conspiracy to commit wire fraud.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0020",
+     "parentId": "m1_t3",
+     "depth": 2,
+     "claim": "Ramesh \"Sunny\" Balwani was charged with fraud by the SEC in 2018.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0022",
+     "parentId": "m1_t4",
+     "depth": 2,
+     "claim": "Elizabeth Holmes settled with the SEC in 2018.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0023",
+     "parentId": "m1_t4",
+     "depth": 2,
+     "claim": "As part of her SEC settlement in 2018, Elizabeth Holmes agreed to a $500,000 fine.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0024",
+     "parentId": "m1_t4",
+     "depth": 2,
+     "claim": "As part of her SEC settlement in 2018, Elizabeth Holmes surrendered voting control of Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0027",
+     "parentId": "m1_t4",
+     "depth": 2,
+     "claim": "Elizabeth Holmes' criminal fraud trial was held in 2021.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m1_C0028",
+     "parentId": "m1_t4",
+     "depth": 2,
+     "claim": "Ramesh \"Sunny\" Balwani's criminal fraud trial was held in 2022.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    }
+   ],
+   "citationChecks": [
+    {
+     "nodeId": "m1_C0185",
+     "url": "https://news.example.com/m1_C0185",
+     "status": "source_inaccessible",
+     "support": null,
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m1_C0184",
+     "url": "https://news.example.com/m1_C0184",
+     "status": "support_verified",
+     "support": "supports",
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m1_C0029",
+     "url": "https://news.example.com/m1_C0029",
+     "status": "citation_discrepancy",
+     "support": "insufficient",
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m1_C0022",
+     "url": "https://news.example.com/m1_C0022",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m1_C0027",
+     "url": "https://news.example.com/m1_C0027",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "source": "map"
+    }
+   ],
+   "secondOpinions": [
+    {
+     "runId": "so_1_xai",
+     "reviewerModel": "Grok 4.5",
+     "reviewerProvider": "xai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m1_C0185",
+       "verdict": "contest",
+       "confidence": "medium",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0177",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0184",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0180",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0019",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0029",
+       "verdict": "contest",
+       "confidence": "medium",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0037",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0020",
+       "verdict": "contest",
+       "confidence": "high",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0022",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0023",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0024",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0027",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0028",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_1_anthropic",
+     "reviewerModel": "Claude Opus 5.5",
+     "reviewerProvider": "anthropic",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m1_C0185",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0177",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0180",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0019",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0029",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0037",
+       "verdict": "contest",
+       "confidence": "medium",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0020",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0022",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0023",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0024",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0027",
+       "verdict": "contest",
+       "confidence": "high",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m1_C0028",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_1_google",
+     "reviewerModel": "Gemini 3.1 Pro",
+     "reviewerProvider": "google",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m1_C0183",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m1_C0184",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    }
+   ],
+   "noIndependentChecker": []
+  },
+  {
+   "kind": "model",
+   "label": "Grok view",
+   "model": "Grok (xAI grok-4.5)",
+   "provider": "xai",
+   "theme": null,
+   "sectionId": null,
+   "mapId": "map002companion",
+   "href": "https://moyomap.com/workspace?project=map002companion",
+   "status": "ready",
+   "expansion": null,
+   "claims": [
+    {
+     "id": "m2_t0",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Personnel",
+     "title": "Personnel",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0069",
+     "parentId": "m2_t0",
+     "depth": 2,
+     "claim": "Ian Gibbons, a biochemist involved in early patents, was a chief scientist at Theranos and died by suicide in 2013 amid pressures.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t1",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Product details",
+     "title": "Product details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0183",
+     "parentId": "m2_t1",
+     "depth": 2,
+     "claim": "Insiders revealed that Theranos often used traditional machines from other manufacturers for many tests, despite promoting its \"Edison\" device.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t2",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Proprietary adjacent",
+     "title": "Proprietary adjacent",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0256",
+     "parentId": "m2_t2",
+     "depth": 2,
+     "claim": "Theranos diluted tiny finger-prick samples to meet volume requirements for commercial analyzers, which lowered analyte concentrations below reliable ranges and distorted results.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t3",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Key personnel",
+     "title": "Key personnel",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0230",
+     "parentId": "m2_t3",
+     "depth": 2,
+     "claim": "Ramesh \"Sunny\" Balwani was Elizabeth Holmes's secret romantic partner and served as President/COO of Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0254",
+     "parentId": "m2_t2",
+     "depth": 2,
+     "claim": "The Edison device handled only a small fraction of the tests Theranos offered, around 12 to 15 routinely by late 2014.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t4",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Company details",
+     "title": "Company details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0063",
+     "parentId": "m2_t4",
+     "depth": 2,
+     "claim": "Theranos dissolved in September 2018.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t5",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Non public product details",
+     "title": "Non public product details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0144",
+     "parentId": "m2_t5",
+     "depth": 2,
+     "claim": "Some Theranos tests were sent to third-party labs.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0258",
+     "parentId": "m2_t2",
+     "depth": 2,
+     "claim": "Theranos often abandoned finger-prick blood collection in favor of venous draws.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0255",
+     "parentId": "m2_t2",
+     "depth": 2,
+     "claim": "The vast majority of patient tests at Theranos used commercial analyzers, such as Siemens machines.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t6",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Controversies",
+     "title": "Controversies",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0128",
+     "parentId": "m2_t6",
+     "depth": 2,
+     "claim": "Theranos collapsed amid revelations of fraud, inaccurate technology, and regulatory violations.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0243",
+     "parentId": "m2_t2",
+     "depth": 2,
+     "claim": "Theranos collapsed amid revelations of fraud, inaccurate technology, and regulatory violations.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0257",
+     "parentId": "m2_t2",
+     "depth": 2,
+     "claim": "Some Theranos tests were sent to third-party labs.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0140",
+     "parentId": "m2_t5",
+     "depth": 2,
+     "claim": "The Edison device handled only a small fraction of the tests Theranos offered, specifically around 12 to 15 routinely by late 2014.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_t7",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Fraud details",
+     "title": "Fraud details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m2_C0158",
+     "parentId": "m2_t7",
+     "depth": 2,
+     "claim": "Theranos often diluted finger-prick samples to run on equipment designed for venous blood, which introduced significant error.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    }
+   ],
+   "citationChecks": [
+    {
+     "nodeId": "m2_C0069",
+     "url": "https://news.example.com/m2_C0069",
+     "status": "support_verified",
+     "support": "supports",
+     "checkerModel": "GPT-5.2",
+     "checkerProvider": "openai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m2_C0230",
+     "url": "https://news.example.com/m2_C0230",
+     "status": "support_verified",
+     "support": "supports",
+     "checkerModel": "GPT-5.2",
+     "checkerProvider": "openai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m2_C0144",
+     "url": "https://news.example.com/m2_C0144",
+     "status": "support_verified",
+     "support": "supports",
+     "checkerModel": "GPT-5.2",
+     "checkerProvider": "openai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m2_C0128",
+     "url": "https://news.example.com/m2_C0128",
+     "status": "source_inaccessible",
+     "support": null,
+     "checkerModel": "GPT-5.2",
+     "checkerProvider": "openai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m2_C0140",
+     "url": "https://news.example.com/m2_C0140",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "GPT-5.2",
+     "checkerProvider": "openai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "source": "map"
+    }
+   ],
+   "secondOpinions": [
+    {
+     "runId": "so_2_openai",
+     "reviewerModel": "GPT-5.2",
+     "reviewerProvider": "openai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m2_C0069",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0256",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0230",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0254",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0063",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0144",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0258",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0255",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0128",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0243",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0257",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0140",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0158",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      }
+     ]
+    },
+    {
+     "runId": "so_2_google",
+     "reviewerModel": "Gemini 3.1 Pro",
+     "reviewerProvider": "google",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m2_C0069",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0183",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0256",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0230",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0254",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0063",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0144",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m2_C0258",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0255",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0128",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0243",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0257",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m2_C0140",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m2_C0158",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    }
+   ],
+   "noIndependentChecker": []
+  },
+  {
+   "kind": "model",
+   "label": "Claude view",
+   "model": "Claude (Anthropic Sonnet)",
+   "provider": "anthropic",
+   "theme": null,
+   "sectionId": null,
+   "mapId": "map003companion",
+   "href": "https://moyomap.com/workspace?project=map003companion",
+   "status": "ready",
+   "expansion": null,
+   "claims": [
+    {
+     "id": "m3_t0",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Fraud details",
+     "title": "Fraud details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0160",
+     "parentId": "m3_t0",
+     "depth": 2,
+     "claim": "Some Theranos patients received false positives for HIV, cancer, and other conditions.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0161",
+     "parentId": "m3_t0",
+     "depth": 2,
+     "claim": "Some Theranos patients received false negatives that delayed treatment.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_t1",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Product details",
+     "title": "Product details",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0183",
+     "parentId": "m3_t1",
+     "depth": 2,
+     "claim": "Insiders revealed that Theranos often used traditional machines from other manufacturers for many tests, despite promoting its \"Edison\" device.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0184",
+     "parentId": "m3_t1",
+     "depth": 2,
+     "claim": "Internal documents and whistleblower testimonies indicated frequent quality control failures at Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_t2",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Operational facts",
+     "title": "Operational facts",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0223",
+     "parentId": "m3_t2",
+     "depth": 2,
+     "claim": "Theranos often diluted finger-prick samples to run them on equipment designed for venous blood, which introduced significant error.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0226",
+     "parentId": "m3_t2",
+     "depth": 2,
+     "claim": "Theranos operated two separate lab systems: one for demonstrations to investors/partners using the Edison device, and another for actual patient results using commercial analyzers.",
+     "title": null,
+     "citations": [
+      "https://medium.com/@sb/theranos-more-than-a-pin-prick-2f1b4b0e5c9a",
+      "Medium: Theranos: More than a Pin Prick \u2014 https://medium.com/@sb/theranos-more-than-a-pin-prick-2f1b4b0e5c9a"
+     ],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0221",
+     "parentId": "m3_t1",
+     "depth": 2,
+     "claim": "Theranos's Edison machines could reliably perform only a very small number of tests, reportedly as few as 12\u201315, out of the more than 240 tests advertised.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0222",
+     "parentId": "m3_t2",
+     "depth": 2,
+     "claim": "For the majority of tests, Theranos secretly used third-party Siemens analyzers and other commercial machines.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0224",
+     "parentId": "m3_t2",
+     "depth": 2,
+     "claim": "Internal documents and whistleblower testimony confirmed that Theranos's test results were frequently inaccurate.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0225",
+     "parentId": "m3_t2",
+     "depth": 2,
+     "claim": "Some Theranos patients received false positives for HIV, cancer, and other conditions, or false negatives that delayed treatment.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_t3",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Key personnel",
+     "title": "Key personnel",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0232",
+     "parentId": "m3_t3",
+     "depth": 2,
+     "claim": "Ian Gibbons, Theranos's Chief Scientist, died by suicide in May 2013.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0227",
+     "parentId": "m3_t2",
+     "depth": 2,
+     "claim": "The fact that Theranos ran two separate lab systems was concealed from its partners and regulators.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0233",
+     "parentId": "m3_t3",
+     "depth": 2,
+     "claim": "Ian Gibbons's suicide was reportedly under pressure related to an upcoming legal deposition about Theranos's technology.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m3_C0230",
+     "parentId": "m3_t3",
+     "depth": 2,
+     "claim": "Ramesh \"Sunny\" Balwani was Elizabeth Holmes's secret romantic partner and served as President/COO of Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    }
+   ],
+   "citationChecks": [
+    {
+     "nodeId": "m3_C0160",
+     "url": "https://news.example.com/m3_C0160",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m3_C0184",
+     "url": "https://news.example.com/m3_C0184",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)",
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m3_C0221",
+     "url": "https://news.example.com/m3_C0221",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m3_C0225",
+     "url": "https://news.example.com/m3_C0225",
+     "status": "support_verified",
+     "support": "supports",
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m3_C0233",
+     "url": "https://news.example.com/m3_C0233",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    }
+   ],
+   "secondOpinions": [
+    {
+     "runId": "so_3_google",
+     "reviewerModel": "Gemini 3.1 Pro",
+     "reviewerProvider": "google",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m3_C0160",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0161",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0183",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0184",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0221",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0222",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0224",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0225",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0232",
+       "verdict": "contest",
+       "confidence": "medium",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m3_C0227",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0233",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0230",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_3_xai",
+     "reviewerModel": "Grok 4.5",
+     "reviewerProvider": "xai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m3_C0160",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0161",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0184",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0223",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0226",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0221",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0222",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0224",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0225",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0232",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0227",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0233",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_3_openai",
+     "reviewerModel": "GPT-5.2",
+     "reviewerProvider": "openai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m3_C0223",
+       "verdict": "contest",
+       "confidence": "high",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m3_C0226",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m3_C0230",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    }
+   ],
+   "noIndependentChecker": []
+  },
+  {
+   "kind": "theme",
+   "label": "Theme: Proprietary adjacent",
+   "model": null,
+   "provider": null,
+   "theme": "Proprietary adjacent",
+   "sectionId": "section:proprietary_adjacent",
+   "mapId": "map004companion",
+   "href": "https://moyomap.com/workspace?project=map004companion",
+   "status": "partial",
+   "expansion": {
+    "requested": 3,
+    "completed": 2,
+    "timedOut": true
+   },
+   "claims": [
+    {
+     "id": "m4_t0",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Proprietary adjacent",
+     "title": "Proprietary adjacent",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0201",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "The miniLab's miniaturized centrifuge was known to occasionally explode.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0203",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Theranos purchased commercial Siemens ADVIA analyzers through a secret subsidiary to avoid suspicion from Siemens because their own technology failed.",
+     "title": null,
+     "citations": [
+      "https://scholarworks.uark.edu/cgi/viewcontent.cgi?article=1109&context=acctuht",
+      "ScholarWorks: Theranos Case Study \u2014 https://scholarworks.uark.edu/cgi/viewcontent.cgi?article=1109&context=acctuht"
+     ],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0210",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Sunny Balwani ordered lab staff to run federal proficiency testing samples exclusively on third-party commercial analyzers rather than the Edison to maintain CLIA lab certification.",
+     "title": null,
+     "citations": [
+      "https://medium.com/@sb/theranos-more-than-a-pin-prick-2f1b4b0e5c9a",
+      "Medium: Theranos: More than a Pin Prick \u2014 https://medium.com/@sb/theranos-more-than-a-pin-prick-2f1b4b0e5c9a"
+     ],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0213",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Safeway executives ignored constant missed deadlines and the fact that Theranos covertly ran Safeway employee blood tests on standard Siemens machines.",
+     "title": null,
+     "citations": [
+      "https://www.marketplace.org/2021/10/14/former-execs-at-safeway-walgreens-testify-at-trial-of-theranos-founder/",
+      "Marketplace: Former execs at Safeway, Walgreens testify \u2014 https://www.marketplace.org/2021/10/14/former-execs-at-safeway-walgreens-testify-at-trial-of-theranos-founder/"
+     ],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0256",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Theranos diluted tiny finger-prick samples to meet volume requirements for commercial analyzers, which lowered analyte concentrations below reliable ranges and distorted results.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0037",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Elizabeth Holmes and Ramesh Balwani were charged with wire fraud and conspiracy to commit wire fraud.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0207",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Temperature fluctuations and time delays during FedEx transit frequently degraded blood samples before they could be analyzed by Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0254",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "The Edison device handled only a small fraction of the tests Theranos offered, around 12 to 15 routinely by late 2014.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0043",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Reports indicated that Theranos often used traditional blood-testing machines from other companies to process tests instead of their own technology.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0052",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Internal reports and whistleblower accounts revealed significant discrepancies between Theranos' public claims and its operational realities.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0196",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "The Edison device was highly susceptible to temperature and light variations.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_C0206",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Blood drawn at Walgreens \"wellness centers\" in Arizona was packaged and shipped via FedEx to Theranos's centralized lab in California.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m4_x0",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "A 2016 CMS sanction barred Holmes from owning or operating a lab for two years.",
+     "title": null,
+     "citations": [
+      "https://example.org/theranos/0"
+     ],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "expansion"
+    },
+    {
+     "id": "m4_x1",
+     "parentId": "m4_t0",
+     "depth": 2,
+     "claim": "Walgreens settled its suit against Theranos in 2017.",
+     "title": null,
+     "citations": [
+      "https://example.org/theranos/1"
+     ],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "expansion"
+    }
+   ],
+   "citationChecks": [
+    {
+     "nodeId": "m4_C0201",
+     "url": "https://news.example.com/m4_C0201",
+     "status": "citation_discrepancy",
+     "support": "insufficient",
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m4_C0213",
+     "url": "https://www.marketplace.org/2021/10/14/former-execs-at-safeway-walgreens-testify-at-trial-of-theranos-founder/",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m4_C0207",
+     "url": "https://news.example.com/m4_C0207",
+     "status": "citation_discrepancy",
+     "support": "insufficient",
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Gemini (Google gemini-3.1)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m4_C0052",
+     "url": "https://news.example.com/m4_C0052",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Grok 4.5",
+     "checkerProvider": "xai",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "ChatGPT (OpenAI gpt-4o)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m4_x0",
+     "url": "https://example.org/theranos/0",
+     "status": "source_inaccessible",
+     "support": null,
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    }
+   ],
+   "secondOpinions": [
+    {
+     "runId": "so_4_xai",
+     "reviewerModel": "Grok 4.5",
+     "reviewerProvider": "xai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m4_C0201",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0203",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0210",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0213",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0037",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0207",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0043",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0052",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0196",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0206",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_x0",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_x1",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_4_anthropic",
+     "reviewerModel": "Claude Opus 5.5",
+     "reviewerProvider": "anthropic",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m4_C0201",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0203",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0210",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0213",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0037",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0207",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0043",
+       "verdict": "unsure",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0052",
+       "verdict": "contest",
+       "confidence": "medium",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m4_C0196",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0206",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_4_openai",
+     "reviewerModel": "GPT-5.2",
+     "reviewerProvider": "openai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m4_C0256",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0254",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_4_google",
+     "reviewerModel": "Gemini 3.1 Pro",
+     "reviewerProvider": "google",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m4_C0256",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_C0254",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_x0",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m4_x1",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    }
+   ],
+   "noIndependentChecker": []
+  },
+  {
+   "kind": "theme",
+   "label": "Theme: Key personnel",
+   "model": null,
+   "provider": null,
+   "theme": "Key personnel",
+   "sectionId": "section:key_personnel",
+   "mapId": "map005companion",
+   "href": "https://moyomap.com/workspace?project=map005companion",
+   "status": "partial",
+   "expansion": {
+    "requested": 3,
+    "completed": 1,
+    "timedOut": true
+   },
+   "claims": [
+    {
+     "id": "m5_t0",
+     "parentId": "root",
+     "depth": 1,
+     "claim": "Key personnel",
+     "title": "Key personnel",
+     "citations": [],
+     "sourceModels": [],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0232",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Ian Gibbons, Theranos's Chief Scientist, died by suicide in May 2013.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0233",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Ian Gibbons's suicide was reportedly under pressure related to an upcoming legal deposition about Theranos's technology.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0230",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Ramesh \"Sunny\" Balwani was Elizabeth Holmes's secret romantic partner and served as President/COO of Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)",
+      "Grok (xAI grok-4.5)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0236",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Tyler Shultz, grandson of board member George Shultz, became a whistleblower for Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0237",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Tyler Shultz reported concerns about Theranos to the New York State Department of Health, and later to the SEC and WSJ.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "high",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0234",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Ian Gibbons's widow, Rochelle Gibbons, later provided testimony and interviews about his treatment at Theranos.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0231",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "The romantic relationship between Elizabeth Holmes and Ramesh \"Sunny\" Balwani was hidden from the Theranos board and most employees.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_C0229",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "Elizabeth Holmes affected a deep voice and wore black turtlenecks, modeling herself after Steve Jobs.",
+     "title": null,
+     "citations": [],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "scan"
+    },
+    {
+     "id": "m5_x0",
+     "parentId": "m5_t0",
+     "depth": 2,
+     "claim": "A 2016 CMS sanction barred Holmes from owning or operating a lab for two years.",
+     "title": null,
+     "citations": [
+      "https://example.org/theranos/0"
+     ],
+     "sourceModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "significance": "medium",
+     "origin": "expansion"
+    }
+   ],
+   "citationChecks": [
+    {
+     "nodeId": "m5_C0232",
+     "url": "https://news.example.com/m5_C0232",
+     "status": "source_accessible",
+     "support": null,
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m5_C0236",
+     "url": "https://news.example.com/m5_C0236",
+     "status": "support_verified",
+     "support": "supports",
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    },
+    {
+     "nodeId": "m5_C0231",
+     "url": "https://news.example.com/m5_C0231",
+     "status": "source_inaccessible",
+     "support": null,
+     "checkerModel": "Gemini 3.1 Pro",
+     "checkerProvider": "google",
+     "independence": "cross_provider",
+     "generatedByModels": [
+      "Claude (Anthropic Sonnet)"
+     ],
+     "source": "map"
+    }
+   ],
+   "secondOpinions": [
+    {
+     "runId": "so_5_google",
+     "reviewerModel": "Gemini 3.1 Pro",
+     "reviewerProvider": "google",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m5_C0232",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0233",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m5_C0230",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0236",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0237",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0234",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0231",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0229",
+       "verdict": "contest",
+       "confidence": "high",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m5_x0",
+       "verdict": "unsure",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_5_xai",
+     "reviewerModel": "Grok 4.5",
+     "reviewerProvider": "xai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m5_C0232",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0233",
+       "verdict": "agree",
+       "confidence": "medium",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0236",
+       "verdict": "contest",
+       "confidence": "low",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m5_C0237",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0234",
+       "verdict": "contest",
+       "confidence": "high",
+       "reason": "The cited reporting places this in a different year; the claim overstates what was documented.",
+       "correction": "Restate with the documented date and scope.",
+       "citations": [
+        "https://www.justice.gov/theranos"
+       ]
+      },
+      {
+       "nodeId": "m5_C0231",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_C0229",
+       "verdict": "unsure",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      },
+      {
+       "nodeId": "m5_x0",
+       "verdict": "agree",
+       "confidence": "low",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    },
+    {
+     "runId": "so_5_openai",
+     "reviewerModel": "GPT-5.2",
+     "reviewerProvider": "openai",
+     "status": "ready",
+     "findings": [
+      {
+       "nodeId": "m5_C0230",
+       "verdict": "agree",
+       "confidence": "high",
+       "reason": "Consistent with the court record and contemporaneous reporting.",
+       "correction": null,
+       "citations": []
+      }
+     ]
+    }
+   ],
+   "noIndependentChecker": []
+  }
+ ],
+ "errors": []
+}

@@ -36,7 +36,7 @@
       <tr>
         <td class="mono">{{ row.id }}</td>
         <td class="claim-cell">{{ row.claim | link_cites }} {{ source_refs(row.source_refs) }}</td>
-        <td>{{ row.evidence_status }}</td>
+        <td>{{ row.evidence_status }}{% if row.knowledge %}<span class="inventory-tag">{{ row.knowledge }}</span>{% endif %}{% if row.citation_check %}<span class="inventory-tag inventory-tag--check">{{ row.citation_check }}</span>{% endif %}</td>
         <td>{{ row.significance }}</td>
         <td>{{ row.models }}</td>
       </tr>

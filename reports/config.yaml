@@ -72,6 +72,32 @@ score:
   top_finding_count: 1
   chain_count: 3
 
+# What the models know (recalled), found (web search), or inferred.
+# web_search_models: retrieval labels that ran with hosted web search (the
+# cloud worker fills this in per order). Perplexity always counts as search.
+knowledge:
+  enabled: true
+  web_search_models: []
+
+# Open cited sources and judge whether they support the claim (utility LLM).
+# Runs in the synthesize stage, so map scans (stop after score) skip it.
+factcheck:
+  enabled: true
+  max_checks: 40
+  per_claim: 3
+  workers: 8
+  refresh: false
+
+# MoyoMap exhibits in the PDF. organize builds tree_layout.json with the
+# utility LLM when the run has none (storefront scans).
+map_exhibits:
+  enabled: true
+  organize: true
+
+# drift.baseline: path to an earlier report_data.json for the same topic.
+drift:
+  baseline: null
+
 graphics:
   emit:
     - exposure_radar

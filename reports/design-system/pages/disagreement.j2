@@ -1,0 +1,78 @@
+{% from "components/macros.j2" import section_head, exhibit_by_key, exhibit_figure %}
+{% set dg = content.disagreement %}
+{% if dg %}
+<section class="page page--disagreement" id="disagreement">
+  {{ section_head(dg.title, dg.takeaway) }}
+
+  {{ exhibit_by_key(content.exhibits, "model_contest", graphics) }}
+
+  {% if dg.contested %}
+  <h3>Most disputed claims</h3>
+  {% for row in dg.contested %}
+  <article class="dispute-row">
+    <p class="dispute-row__claim">{{ row.claim }}</p>
+    <p class="dispute-row__who">
+      <span class="dispute-row__label">Stated by</span> {{ row.stated_by | join(', ') if row.stated_by else 'one model' }}
+      {% if row.disputed_by %}<span class="dispute-row__sep">·</span>
+      <span class="dispute-row__label">Disputed by</span>
+      {% for d in row.disputed_by %}{{ d.model }} ({{ d.provider_label }}){% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+    </p>
+    {% for d in row.disputed_by[:2] %}
+    {% if d.reason %}<p class="dispute-row__why"><strong>{{ d.model }}:</strong> {{ d.reason }}</p>{% endif %}
+    {% if d.correction %}<p class="dispute-row__fix"><span class="dispute-row__label">Suggested correction</span> {{ d.correction }}</p>{% endif %}
+    {% endfor %}
+    {% if row.scan_disagreement %}<p class="dispute-row__scan">{{ row.scan_disagreement }}</p>{% endif %}
+  </article>
+  {% endfor %}
+  {% endif %}
+
+  {{ exhibit_by_key(content.exhibits, "bad_citations", graphics) }}
+
+  {% if dg.bad_citations %}
+  <table class="data-table fact-table dispute-table">
+    <thead>
+      <tr><th>Model</th><th class="num">Judged</th><th class="num">Supports</th><th class="num">Partly</th><th class="num">Wrong</th><th class="num">Dead link</th><th class="num">Failed</th><th>Checked by</th></tr>
+    </thead>
+    <tbody>
+      {% for row in dg.bad_citations %}{% if row.judged %}
+      <tr>
+        <td>{{ row.model }}</td>
+        <td class="num">{{ row.judged }}</td>
+        <td class="num">{{ row.supported }}</td>
+        <td class="num">{{ row.partial }}</td>
+        <td class="num">{{ row.wrong }}</td>
+        <td class="num">{{ row.dead }}</td>
+        <td class="num">{% if row.bad_rate is not none %}{{ (row.bad_rate * 100) | round | int }}%{% else %}n/a{% endif %}</td>
+        <td>{{ row.checkers | join(', ') if row.checkers else 'another provider' }}</td>
+      </tr>
+      {% endif %}{% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if dg.no_independent_checker %}
+  <p class="section-note">{{ dg.no_independent_checker }} claim{{ 's were' if dg.no_independent_checker != 1 else ' was' }} stated by models from every reviewing provider, so no independent checker was left. {{ 'They are' if dg.no_independent_checker != 1 else 'It is' }} not counted above.</p>
+  {% endif %}
+
+  {% if dg.maps %}
+  <h3>Companion maps</h3>
+  <p class="section-lede">Each map is a MoyoMap built from this scan. The links open the live, unlisted maps with every claim, citation, and second opinion.</p>
+  <table class="data-table dispute-maps">
+    <thead><tr><th>Map</th><th>Kind</th><th class="num">Claims</th><th class="num">Reviews</th><th>Link</th></tr></thead>
+    <tbody>
+      {% for m in dg.maps %}
+      <tr>
+        <td>{{ m.label }}{% if m.status == 'partial' %} <span class="muted">(partial)</span>{% elif m.status == 'failed' %} <span class="muted">(not finished)</span>{% endif %}</td>
+        <td>{{ m.kind_label }}</td>
+        <td class="num">{{ m.claim_count }}{% if m.expansion_claims %} <span class="muted">(+{{ m.expansion_claims }} new)</span>{% endif %}</td>
+        <td class="num">{{ m.reviews }}</td>
+        <td class="mono dispute-maps__link">{% if m.href %}<a href="{{ m.href }}">{{ m.href | replace('https://', '') | truncate(48, True, '…') }}</a>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% for m in dg.maps %}{% if m.exhibit %}{{ exhibit_figure(m.exhibit, graphics) }}{% endif %}{% endfor %}
+  {% endif %}
+
+  <p class="section-note"><strong>How this is checked.</strong> {{ dg.method }}</p>
+</section>
+{% endif %}

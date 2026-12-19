@@ -1,0 +1,54 @@
+{% from "components/macros.j2" import section_head, exhibit_by_key %}
+{% set k = content.knowledge %}
+{% if k %}
+<section class="page page--knowledge" id="what-ais-know">
+  {{ section_head(k.title, k.takeaway) }}
+
+  <div class="stat-tiles">
+    {% for t in k.tiles %}
+    <div class="stat-tile stat-tile--{{ t.key }}">
+      <span class="stat-tile__swatch"></span>
+      <span class="stat-tile__value">{{ t.value }}</span>
+      <span class="stat-tile__label">{{ t.label }}</span>
+      <span class="stat-tile__share">{{ t.share }}% of findings</span>
+    </div>
+    {% endfor %}
+    <div class="stat-tile stat-tile--consensus">
+      <span class="stat-tile__value">{{ k.consensus.consensus or 0 }}</span>
+      <span class="stat-tile__label">Consensus findings</span>
+      <span class="stat-tile__share">stated by half or more of {{ k.models_answering }} models</span>
+    </div>
+  </div>
+
+  {{ exhibit_by_key(content.exhibits, "knowledge_by_model", graphics) }}
+  {{ exhibit_by_key(content.exhibits, "agreement_histogram", graphics) }}
+
+  {% if k.inferences %}
+  <h3>What the models inferred</h3>
+  <p class="section-note">Inferences are conclusions a model reasoned its way to. They show what an AI can work out about the topic, not what is established. Verify before relying on them.</p>
+  {{ exhibit_by_key(content.exhibits, "inference_chains", graphics) }}
+  {% endif %}
+
+  {% if content.drift %}
+  <h3>{{ content.drift.title }}</h3>
+  <p class="takeaway">{{ content.drift.takeaway }}</p>
+  {{ exhibit_by_key(content.exhibits, "drift", graphics) }}
+  <div class="contrast-split">
+    <div class="contrast-col">
+      <h4>New this scan</h4>
+      <ul class="contrast-list">
+        {% for row in content.drift.new_examples %}<li>{{ row.claim }}{% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}</li>{% else %}<li class="empty">Nothing new.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="contrast-col contrast-col--diff">
+      <h4>No longer stated</h4>
+      <ul class="contrast-list">
+        {% for row in content.drift.dropped_examples %}<li>{{ row.claim }}{% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}</li>{% else %}<li class="empty">Nothing dropped.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+
+  <p class="section-note"><strong>How this is measured.</strong> {{ k.method }}{% if k.unclassified %} {{ k.unclassified }} finding{{ 's' if k.unclassified != 1 else '' }} came from map scans that did not record how the model produced them; they are left unclassified.{% endif %}</p>
+</section>
+{% endif %}

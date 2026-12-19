@@ -25,7 +25,13 @@ An exception before that — bad payload, or a crash that escaped
 ``run_order`` — is nacked so Pub/Sub can redeliver it. Give the
 subscription a dead-letter topic so a poison message does not retry forever.
 
-Up to ``MOYO_POOL_MAX_MESSAGES`` orders (default 4) run at once. ``run_order``
+Up to ``MOYO_POOL_MAX_MESSAGES`` orders (default 4) run at once. The last
+``MOYO_POOL_CHILD_RESERVED_SLOTS`` (default 1) of those slots only take orders
+with ``poolPriority == "report_child"``: map expansions started by a report
+build that is waiting on them. Without the reservation, a few reports each
+waiting on their own companion-map expansions could fill every slot. Pub/Sub
+has no priority order, so an ordinary order that reaches a reserved slot is
+nacked after a short pause and redelivered later. ``run_order``
 keeps per-order files, process-wide clients, and BYOK keys in ``os.environ``,
 so each claimed order runs in its own child process (``cloud_worker.py`` with
 ``ORDER_ID`` and ``MOYO_ORDER_ALREADY_CLAIMED=1``). A structured scan queues one
@@ -42,6 +48,8 @@ import os
 import signal
 import subprocess
 import sys
+import threading
+import time
 from pathlib import Path
 from typing import Any, Callable
 
@@ -58,6 +66,95 @@ logger = logging.getLogger("moyo.pool_worker")
 DEFAULT_MAX_LEASE_SECONDS = 3 * 60 * 60
 # 4 CPU / 8 GiB instance; scans mostly wait on provider HTTP calls.
 DEFAULT_MAX_MESSAGES = 4
+DEFAULT_CHILD_RESERVED_SLOTS = 1
+DEFAULT_RESERVED_BACKOFF_SECONDS = 20.0
+REPORT_CHILD_PRIORITY = "report_child"
+
+
+def order_pool_priority(order_id: str) -> str:
+    """``poolPriority`` on the order document (empty when unknown)."""
+    try:
+        from cloud_worker import _load_order_data
+
+        data, _ref = _load_order_data(order_id)
+    except Exception as exc:
+        logger.warning("could not read poolPriority for %s: %s", order_id, exc)
+        return ""
+    return str((data or {}).get("poolPriority") or "").strip()
+
+
+def priority_from_payload(data: bytes) -> str:
+    try:
+        payload = json.loads(data.decode("utf-8"))
+    except Exception:
+        return ""
+    if isinstance(payload, dict):
+        return str(payload.get("poolPriority") or payload.get("pool_priority") or "").strip()
+    return ""
+
+
+class SlotGate:
+    """Counts running orders and keeps the reserved slots for report children."""
+
+    def __init__(
+        self,
+        max_slots: int,
+        reserved: int,
+        *,
+        priority_of: Callable[[str], str] = order_pool_priority,
+    ):
+        self.max_slots = max(1, max_slots)
+        self.reserved = max(0, min(reserved, self.max_slots - 1))
+        self.priority_of = priority_of
+        self.running = 0
+        self._lock = threading.Lock()
+
+    def try_acquire(self, order_id: str, priority_hint: str = "") -> bool:
+        with self._lock:
+            if self.running < self.max_slots - self.reserved:
+                self.running += 1
+                return True
+            if self.running >= self.max_slots:
+                return False
+        # Only the reserved slots are left: look the priority up outside the lock.
+        priority = priority_hint or self.priority_of(order_id)
+        if priority != REPORT_CHILD_PRIORITY:
+            return False
+        with self._lock:
+            if self.running < self.max_slots:
+                self.running += 1
+                return True
+            return False
+
+    def release(self) -> None:
+        with self._lock:
+            self.running = max(0, self.running - 1)
+
+
+_DEFAULT_GATE: SlotGate | None = None
+
+
+def default_gate() -> SlotGate:
+    global _DEFAULT_GATE
+    if _DEFAULT_GATE is None:
+        _DEFAULT_GATE = SlotGate(pool_max_messages(), pool_child_reserved_slots())
+    return _DEFAULT_GATE
+
+
+def pool_child_reserved_slots() -> int:
+    raw = (os.environ.get("MOYO_POOL_CHILD_RESERVED_SLOTS") or "").strip()
+    try:
+        return max(0, int(raw)) if raw else DEFAULT_CHILD_RESERVED_SLOTS
+    except ValueError:
+        return DEFAULT_CHILD_RESERVED_SLOTS
+
+
+def reserved_backoff_seconds() -> float:
+    raw = (os.environ.get("MOYO_POOL_RESERVED_BACKOFF_SECONDS") or "").strip()
+    try:
+        return max(0.0, float(raw)) if raw else DEFAULT_RESERVED_BACKOFF_SECONDS
+    except ValueError:
+        return DEFAULT_RESERVED_BACKOFF_SECONDS
 
 
 def project_id() -> str:
@@ -110,11 +207,24 @@ def handle_message(
     *,
     run: Callable[[str], int] = _run_claimed_order,
     claim: Callable[[str], OrderClaim] = claim_queued_order,
+    gate: SlotGate | None = None,
+    pause: Callable[[float], None] = time.sleep,
 ) -> None:
     """Claim one order, run it, then ack or nack the message."""
+    gate = gate or default_gate()
+    acquired = False
     try:
         order_id = order_id_from_payload(message.data)
         logger.info("received order %s", order_id)
+        if not gate.try_acquire(order_id, priority_from_payload(message.data)):
+            logger.info(
+                "order %s waits: remaining slot(s) are reserved for report children",
+                order_id,
+            )
+            pause(reserved_backoff_seconds())
+            message.nack()
+            return
+        acquired = True
         decision = claim(order_id)
         if decision.action == "ack":
             logger.info(
@@ -140,6 +250,9 @@ def handle_message(
     except Exception:
         logger.exception("worker failed")
         message.nack()
+    finally:
+        if acquired:
+            gate.release()
 
 
 def pool_max_messages() -> int:
@@ -152,7 +265,9 @@ def pool_max_messages() -> int:
 
 
 def _flow_control(pubsub_v1: Any) -> Any:
-    max_messages = pool_max_messages()
+    # One extra outstanding message beyond the running cap, so a report child
+    # can still arrive while an ordinary order waits on a reserved slot.
+    max_messages = pool_max_messages() + (1 if pool_child_reserved_slots() else 0)
     max_lease = float(
         os.environ.get("MOYO_POOL_MAX_LEASE_SECONDS") or DEFAULT_MAX_LEASE_SECONDS
     )

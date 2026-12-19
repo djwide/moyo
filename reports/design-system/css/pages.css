@@ -761,3 +761,154 @@ body.model-onepager .page { break-before: auto; }
   padding: 3mm;
   background: var(--moyo-cream);
 }
+
+/* —— Numbered exhibits (map, knowledge, fact-check) —— */
+.exhibit-figure {
+  margin: 4mm 0 2mm;
+  break-inside: avoid;
+}
+.exhibit-figure__title {
+  font-family: var(--font-sans);
+  font-size: 10pt;
+  font-weight: 600;
+  color: var(--moyo-ink);
+  margin: 0 0 1.5mm;
+}
+.exhibit-figure__no {
+  font-family: var(--font-mono);
+  font-size: 8.5pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--moyo-teal-deep);
+  margin-right: 1.5mm;
+}
+.exhibit-figure--map .graphic,
+.exhibit-figure--map .graphic svg,
+.exhibit-figure--map .graphic img {
+  max-height: 225mm;
+}
+
+/* —— Knowledge stat tiles —— */
+.stat-tiles {
+  display: flex;
+  gap: 3mm;
+  margin: 2mm 0 4mm;
+}
+.stat-tile {
+  flex: 1 1 0;
+  border: 1px solid var(--moyo-border);
+  padding: 2.5mm 3mm;
+  font-family: var(--font-sans);
+  break-inside: avoid;
+}
+.stat-tile__swatch {
+  display: inline-block;
+  width: 3mm;
+  height: 3mm;
+  margin-right: 1.5mm;
+  vertical-align: middle;
+}
+.stat-tile--recalled .stat-tile__swatch { background: #008f7e; }
+.stat-tile--retrieved .stat-tile__swatch { background: #5b5fc7; }
+.stat-tile--inferred .stat-tile__swatch { background: #c9822b; }
+.stat-tile__value {
+  font-family: var(--font-display);
+  font-size: 20pt;
+  line-height: 1;
+  color: var(--moyo-ink);
+}
+.stat-tile__label {
+  display: block;
+  font-size: 9pt;
+  font-weight: 600;
+  margin-top: 1.5mm;
+  color: var(--moyo-ink);
+}
+.stat-tile__share {
+  display: block;
+  font-size: 8pt;
+  color: var(--moyo-muted);
+}
+
+/* —— Citation fact-check —— */
+.fact-row {
+  border-left: 3px solid var(--moyo-border);
+  padding: 1.5mm 0 1.5mm 3mm;
+  margin: 0 0 3mm;
+  break-inside: avoid;
+  font-family: var(--font-sans);
+}
+.fact-row--supported { border-left-color: #0aac23; }
+.fact-row--contradicted,
+.fact-row--unsupported { border-left-color: #dc3c3d; }
+.fact-row--broken,
+.fact-row--fabricated { border-left-color: #f18a59; }
+.fact-row__head { margin-bottom: 1mm; }
+.fact-badge {
+  display: inline-block;
+  font-size: 8pt;
+  font-weight: 600;
+  padding: 0.3mm 1.6mm;
+  margin-right: 2mm;
+  color: #ffffff;
+  background: var(--moyo-muted);
+}
+.fact-badge--contradicted,
+.fact-badge--unsupported { background: #dc3c3d; }
+.fact-badge--broken,
+.fact-badge--fabricated { background: #f18a59; color: #0b0b0b; }
+.fact-badge--supported { background: #0aac23; }
+.fact-row__claim { font-size: 10pt; margin: 0 0 1mm; color: var(--moyo-ink); }
+.fact-row__source,
+.fact-row__why { font-size: 8.5pt; color: var(--moyo-muted); margin: 0; }
+.fact-row__quote {
+  font-family: var(--font-serif);
+  font-size: 9.5pt;
+  margin: 1mm 0;
+  padding-left: 3mm;
+  border-left: 1px solid var(--moyo-border);
+}
+
+.inventory-tag {
+  display: block;
+  font-family: var(--font-sans);
+  font-size: 7.5pt;
+  color: var(--moyo-muted);
+  margin-top: 0.6mm;
+}
+.inventory-tag--check { font-style: italic; }
+
+.fact-row__checker {
+  font-size: 8pt;
+  color: var(--moyo-muted);
+  margin-left: 2mm;
+  font-style: italic;
+}
+
+/* —— Where the models disagree and cite badly —— */
+.dispute-row {
+  border-left: 3px solid var(--moyo-border);
+  padding: 1.5mm 0 1.5mm 3mm;
+  margin: 0 0 3mm;
+  break-inside: avoid;
+  font-family: var(--font-sans);
+}
+.dispute-row__claim { font-size: 10pt; margin: 0 0 1mm; color: var(--moyo-ink); }
+.dispute-row__who,
+.dispute-row__why,
+.dispute-row__fix,
+.dispute-row__scan { font-size: 8.5pt; color: var(--moyo-muted); margin: 0 0 0.6mm; }
+.dispute-row__why strong { color: var(--moyo-ink); font-weight: 600; }
+.dispute-row__label {
+  font-size: 7.5pt;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--moyo-ink);
+}
+.dispute-row__sep { margin: 0 1.2mm; }
+.dispute-row__scan { font-style: italic; }
+.dispute-table td:last-child { font-size: 8pt; color: var(--moyo-muted); }
+.dispute-maps { margin-bottom: 4mm; }
+.dispute-maps__link { font-size: 7.5pt; word-break: break-all; }
+.dispute-maps__link a { color: var(--moyo-ink); }

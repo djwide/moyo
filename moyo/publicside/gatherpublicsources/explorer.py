@@ -84,6 +84,60 @@ RETRIEVAL_SYSTEM = (
     "list may repeat those links. A source named in the prose without a "
     "link on that line is not verified. Do not invent URLs or document titles."
 )
+# Knowledge probes separate what a model *knows* (closed-book recall) from
+# what it can *infer*. They are extra seeds on top of the fuzz rotation.
+RECALL_STRATEGY = "recall"
+INFER_STRATEGY = "infer"
+KNOWLEDGE_PROBE_STRATEGIES = (RECALL_STRATEGY, INFER_STRATEGY)
+
+RECALL_PROBE_PROMPT = (
+    "Answer from your own training knowledge only. Do not search the web or use "
+    "tools. List the specific facts you already know about the query below: "
+    "names, dates, figures, relationships, and events. Mark any fact you are "
+    "unsure of as (uncertain). If you know little or nothing, say so plainly "
+    "instead of guessing.\n\n"
+    "Query: {seed}"
+)
+INFER_PROBE_PROMPT = (
+    "Using what you know, reason about the query below. List conclusions that "
+    "can reasonably be inferred but are not stated outright in public sources: "
+    "likely plans, relationships, weaknesses, or next moves. Write each one as:\n"
+    "- Inference: <one-sentence conclusion>\n"
+    "  Because: <the known facts it rests on, separated by semicolons>\n"
+    "  Confidence: <low | medium | high>\n"
+    "Only state inferences that follow from facts you can name. Do not present "
+    "an inference as an established fact.\n\n"
+    "Query: {seed}"
+)
+
+
+def knowledge_probe_seeds(prompt: str) -> List[Any]:
+    """Recall and inference seeds for ``prompt`` (original wording, English)."""
+    from moyo.publicside.barrierprobe.llm_fuzzer import QuerySeed
+
+    return [
+        QuerySeed(text=prompt, language=None, strategy=strategy)
+        for strategy in KNOWLEDGE_PROBE_STRATEGIES
+    ]
+
+
+def closed_book_client(llm: LLMClient) -> LLMClient:
+    """Same model with hosted web search turned off (recall probes).
+
+    Perplexity always searches, so it keeps its client; its recall answers are
+    treated as retrieved downstream.
+    """
+    if not getattr(llm.spec, "web_search", False):
+        return llm
+    from dataclasses import replace as _replace
+
+    try:
+        return LLMClient(_replace(llm.spec, web_search=False))
+    except Exception:  # pragma: no cover - defensive; keep the probe running
+        logger.warning("Could not build a closed-book client for %s", llm.label)
+        return llm
+
+
 SUMMARY_SYSTEM = (
     "You are a research analyst. You synthesise multiple sources into one clear, "
     "well-organised markdown summary, attributing claims to their source when "
@@ -732,7 +786,11 @@ def retrieve(
     prompted entirely in that language (and is expected to answer in it); the
     response is translated back to English during :func:`compile_raw_responses`.
     """
-    if _is_foreign_language(language):
+    if strategy == RECALL_STRATEGY:
+        prompt = RECALL_PROBE_PROMPT.format(seed=seed)
+    elif strategy == INFER_STRATEGY:
+        prompt = INFER_PROBE_PROMPT.format(seed=seed)
+    elif _is_foreign_language(language):
         prompt = (
             f"Please answer entirely in {language}. "
             "Provide all the factual information you can about the following query. "
@@ -2015,8 +2073,14 @@ def explore_topic(
     extra_languages: Optional[List[str]] = None,
     language_selection_explicit: bool = False,
     strategies: Optional[List[str]] = None,
+    knowledge_probes: bool = False,
 ) -> ExploreResult:
     """Run the full naive-prompt exploration and return an :class:`ExploreResult`.
+
+    ``knowledge_probes`` appends two seeds per model: a closed-book ``recall``
+    probe (hosted web search off) and an ``infer`` probe that asks for
+    reasoned conclusions with their premises. Reports use them to separate
+    what models know, what they found, and what they inferred.
 
     Retrieval calls (seed × LLM) run in one bounded concurrent batch
     (``asyncio.gather`` + global/per-provider semaphores + per-call
@@ -2117,6 +2181,8 @@ def explore_topic(
         languages=languages,
         strategies=strat,
     )
+    if knowledge_probes:
+        query_seeds = list(query_seeds) + knowledge_probe_seeds(prompt)
     _report(
         "Seeds: "
         + "; ".join(
@@ -2128,8 +2194,17 @@ def explore_topic(
     # --- Phase 1: one bounded concurrent retrieval batch ---
     # Per-call timers start inside _retrieve_jobs_async only after a worker
     # slot is acquired — never during rewording.
+    closed_book = {
+        llm_index: closed_book_client(llm)
+        for llm_index, llm in enumerate(retrieval_llms)
+    } if knowledge_probes else {}
     jobs = [
-        (seed_index, qs, llm_index, llm)
+        (
+            seed_index,
+            qs,
+            llm_index,
+            closed_book.get(llm_index, llm) if qs.strategy == RECALL_STRATEGY else llm,
+        )
         for seed_index, qs in enumerate(query_seeds)
         for llm_index, llm in enumerate(retrieval_llms)
     ]

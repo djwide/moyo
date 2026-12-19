@@ -200,6 +200,24 @@ def _rep_rank(claim: dict) -> tuple:
     )
 
 
+def _member_probes(members: list[dict]) -> dict[str, list[str]]:
+    """Which probes (original / recall / infer …) each model stated the claim in."""
+    out: dict[str, set[str]] = {}
+    for member in members:
+        prior = member.get("probes_by_model")
+        if isinstance(prior, dict):
+            for model, strategies in prior.items():
+                out.setdefault(str(model), set()).update(
+                    str(x) for x in (strategies or []) if str(x).strip()
+                )
+        strategy = str(member.get("strategy") or "").strip().lower()
+        if not strategy:
+            continue
+        for model in _claim_models(member):
+            out.setdefault(model, set()).add(strategy)
+    return {model: sorted(values) for model, values in sorted(out.items()) if values}
+
+
 def _claim_models(claim: dict) -> list[str]:
     models = claim.get("source_models")
     if isinstance(models, list) and models:
@@ -538,6 +556,7 @@ def merge_claim_group(
 
     member_scores = [_member_score_snapshot(c) for c in members]
     models = sorted({m for c in members for m in _claim_models(c)})
+    probes = _member_probes(members)
     n_models = max(1, len(models))
     cites = _merge_citations(members)
 
@@ -557,6 +576,8 @@ def merge_claim_group(
             _int_score(c, "specificity"), text
         )
         c["member_scores"] = member_scores
+        if probes:
+            c["probes_by_model"] = probes
         c["cluster_id"] = cluster_id
         c["merged_from"] = [c.get("claim_id")]
         c["merged_count"] = 1
@@ -577,6 +598,8 @@ def merge_claim_group(
         merged["parent_claim_ids"] = parent_ids
 
     merged["member_scores"] = member_scores
+    if probes:
+        merged["probes_by_model"] = probes
     merged["sensitivity"] = max(_int_score(c, "sensitivity") for c in members)
     for key in ("specificity", "novelty", "interestingness"):
         merged[key] = max(_int_score(c, key) for c in members)

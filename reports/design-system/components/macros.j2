@@ -167,3 +167,20 @@
   <p class="chart-caption">{{ text }}</p>
   {% endif %}
 {%- endmacro %}
+
+{# Numbered exhibit: "Exhibit N · Title", the inline SVG (or asset), caption. #}
+{% macro exhibit_figure(ex, graphics, variant='wide') -%}
+  {% if ex and (graphics.get(ex.key) or ex.asset) %}
+  <figure class="exhibit-figure exhibit-figure--{{ ex.group or 'figure' }}" id="exhibit-{{ ex.number }}">
+    <figcaption class="exhibit-figure__title"><span class="exhibit-figure__no">{{ ex.label }}</span> {{ ex.title }}</figcaption>
+    <div class="graphic{% if variant %} graphic--{{ variant }}{% endif %}">
+      {% if graphics.get(ex.key) %}{{ graphics.get(ex.key) | safe }}{% else %}<img src="{{ ex.asset }}" alt="{{ ex.title }}" />{% endif %}
+    </div>
+    {% if ex.caption %}<p class="chart-caption">{{ ex.caption }}</p>{% endif %}
+  </figure>
+  {% endif %}
+{%- endmacro %}
+
+{% macro exhibit_by_key(exhibits, key, graphics, variant='wide') -%}
+  {% for ex in exhibits or [] %}{% if ex.key == key %}{{ exhibit_figure(ex, graphics, variant) }}{% endif %}{% endfor %}
+{%- endmacro %}

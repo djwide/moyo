@@ -34,6 +34,36 @@ with the same object names as Cloud Run jobs (`report.pdf`, `report.json`,
 suffix from the project slug. Opt out with `--no-upload` or
 `MOYO_REPORTS_SKIP_UPLOAD=1`.
 
+## What the AIs know, infer, and cite correctly
+
+Every report answers three questions on top of the exposure findings:
+
+- **Known, found, or inferred?** With knowledge probes on (storefront scans by
+  default; `knowledgeProbes: false` on the order or `MOYO_KNOWLEDGE_PROBES=0`
+  turns them off), each model gets two extra prompts: a closed-book `recall`
+  probe with hosted web search off, and an `infer` probe that asks for
+  conclusions plus the facts behind each. `pipeline/knowledge.py` tags every
+  finding `recalled` / `retrieved` / `inferred` and builds the cross-model
+  consensus profile (`report_data.knowledge`). Cost: two more retrieval calls
+  per model (about 1.7× a 3-seed scan).
+- **Do the citations hold up?** `pipeline/factcheck.py` opens up to
+  `factcheck.max_checks` cited pages (https, public addresses only, redirects
+  re-checked) and asks the utility model whether each page supports its claim,
+  with a quote that must appear on the page (`report_data.citation_check`).
+  Runs in the synthesize stage, so map scans skip it. Statuses match MoyoMap's
+  `CitationCheck`.
+- **What changed?** With `drift.baseline` (the worker sets it from the order's
+  `driftBaselineFolder`), `pipeline/drift.py` compares against an earlier
+  `report_data.json`.
+
+The PDF (`report.pdf`, `basis-report.pdf`) adds three sections with numbered
+exhibits: **Knowledge Map** (the MoyoMap tree from `tree_layout.json`: a theme
+overview plus the top themes, organized by the utility model when the run has
+no layout), **What the AIs Know and Infer**, and **Citation Fact-Check**. The
+claim inventory tags each finding Known / Found / Inferred and its citation
+result. New figures live under `assets/` (`assets/map/` for map exhibits) and
+survive `--keep-graphics` rebuilds.
+
 ## Per-run package
 
 ```text

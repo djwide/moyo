@@ -9,6 +9,16 @@ from graphics.decision_charts import model_findings_bars_svg, reproduction_matri
 from graphics.exposure_score import exposure_radar_svg
 from graphics.heatmap import model_heatmap_svg
 from graphics.graph import evidence_graph_svg, snapshot_graph_findings
+from graphics.knowledge_charts import (
+    agreement_histogram_svg,
+    bad_citations_svg,
+    citation_accuracy_svg,
+    contest_heatmap_svg,
+    drift_svg,
+    inference_chains_svg,
+    knowledge_by_model_svg,
+)
+from graphics.map_tree import MapTree, map_exhibits, map_overview_svg, map_theme_svg
 from graphics.model_charts import generate_dossier_graphics
 from graphics.style import normalize_svg_for_embed
 from pipeline.model_dossiers import build_model_dossiers
@@ -23,7 +33,26 @@ ASSET_NAMES = {
     "findings_by_llm": "findings-by-llm.svg",
     "evidence_graph": "evidence-graph.svg",
     "evidence_graph_snapshot": "evidence-graph-snapshot.svg",
+    "knowledge_by_model": "knowledge-by-model.svg",
+    "agreement_histogram": "agreement-histogram.svg",
+    "inference_chains": "inference-chains.svg",
+    "citation_accuracy": "citation-accuracy.svg",
+    "drift": "drift.svg",
+    "model_contest": "model-contest.svg",
+    "bad_citations": "bad-citations.svg",
 }
+
+# Optional figures: written when their data exists, never required on reload.
+OPTIONAL_KEYS = (
+    "knowledge_by_model",
+    "agreement_histogram",
+    "inference_chains",
+    "citation_accuracy",
+    "drift",
+    "model_contest",
+    "bad_citations",
+)
+MAP_ASSET_DIR = "map"
 
 DEFAULT_EMIT = [
     "exposure_radar",
@@ -34,6 +63,8 @@ DEFAULT_EMIT = [
 
 
 def _dossier_filename(key: str) -> str | None:
+    if str(key).startswith("map_"):
+        return f"{MAP_ASSET_DIR}/{key}.svg"
     if not str(key).startswith("d_"):
         return None
     rest = str(key)[2:]
@@ -62,6 +93,64 @@ def _load_dossier_assets(run_dir: Path) -> dict[str, str]:
     return graphics
 
 
+def _load_tree_layout(run_dir: Path) -> dict[str, Any] | None:
+    path = run_dir / "tree_layout.json"
+    if not path.is_file():
+        return None
+    try:
+        import json
+
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def companion_map_exhibits(companion: dict[str, Any]) -> list[dict[str, Any]]:
+    """One overview exhibit per companion MoyoMap (keys ``map_companion_N``)."""
+    exhibits: list[dict[str, Any]] = []
+    for index, row in enumerate(companion.get("maps") or [], start=1):
+        findings = row.get("findings") or []
+        if not findings:
+            continue
+        tree = MapTree(row.get("layout") or {}, findings)
+        themes = tree.themes()
+        # A theme map is already one theme: show its top claims, not a
+        # one-bar overview. Model maps span themes: show the overview.
+        detail = row.get("kind") == "theme" or len(themes) == 1
+        if row.get("kind") == "model":
+            caption = (
+                f"The claims {row.get('model_display') or row.get('model')} stated in this scan, "
+                "organized as a MoyoMap. Bar length is the number of claims under each theme."
+            )
+        else:
+            added = int(row.get("expansion_claims") or 0)
+            caption = (
+                f"Top claims in this theme from the scan"
+                + (f", plus {added} found by a follow-up investigation" if added else "")
+                + ". ×N is how many models stated the claim; the left stripe is how they knew it; "
+                "the icon is the citation check."
+            )
+        if detail and themes:
+            theme_id, _title, claims = themes[0]
+            svg = map_theme_svg(
+                tree, theme_id, str(row.get("theme") or row.get("label") or "Theme"), claims,
+                more_note="(open the companion map for every claim)",
+            )
+        else:
+            svg = map_overview_svg(tree)
+        exhibits.append(
+            {
+                "key": f"map_companion_{index}",
+                "title": f"Companion map: {row.get('label') or 'MoyoMap'}",
+                "caption": caption,
+                "href": row.get("href") or "",
+                "svg": svg,
+            }
+        )
+    return exhibits
+
+
 def assets_dir(run_dir: Path) -> Path:
     return run_dir / "assets"
 
@@ -72,6 +161,10 @@ def write_graphics_assets(run_dir: Path, graphics: dict[str, str]) -> list[Path]
     out.mkdir(parents=True, exist_ok=True)
     (out / "screenshots").mkdir(exist_ok=True)
     written: list[Path] = []
+    map_dir = out / MAP_ASSET_DIR
+    if map_dir.is_dir() and any(str(k).startswith("map_") for k in graphics):
+        for stale in map_dir.glob("map_*.svg"):
+            stale.unlink()
     for key, svg in graphics.items():
         filename = ASSET_NAMES.get(key) or _dossier_filename(key)
         if not filename or not svg:
@@ -117,6 +210,14 @@ def load_graphics_assets(
         elif "evidence_graph" in graphics:
             graphics["evidence_graph_snapshot"] = graphics["evidence_graph"]
     graphics.update(_load_dossier_assets(run_dir))
+    for key in OPTIONAL_KEYS:
+        path = out / ASSET_NAMES[key]
+        if key not in graphics and path.exists():
+            graphics[key] = normalize_svg_for_embed(path.read_text(encoding="utf-8"))
+    map_dir = out / MAP_ASSET_DIR
+    if map_dir.is_dir():
+        for path in sorted(map_dir.glob("map_*.svg")):
+            graphics[path.stem] = normalize_svg_for_embed(path.read_text(encoding="utf-8"))
     return graphics
 
 
@@ -213,6 +314,48 @@ def generate_graphics(
             max_claims=max(len(snap_findings), 1) if snap_findings else 10,
             include_conclusions=show_conclusions,
         )
+
+    knowledge = report_data.get("knowledge") or {}
+    if knowledge.get("total"):
+        graphics["knowledge_by_model"] = knowledge_by_model_svg(knowledge, aliases=aliases)
+        graphics["agreement_histogram"] = agreement_histogram_svg(knowledge)
+        if knowledge.get("inferences"):
+            graphics["inference_chains"] = inference_chains_svg(
+                knowledge.get("inferences"), aliases=aliases
+            )
+    citation_check = report_data.get("citation_check") or {}
+    if citation_check.get("checked"):
+        graphics["citation_accuracy"] = citation_accuracy_svg(citation_check, aliases=aliases)
+    if report_data.get("drift"):
+        graphics["drift"] = drift_svg(report_data["drift"], aliases=aliases)
+
+    exhibits = map_exhibits(
+        _load_tree_layout(out_dir),
+        list(report_data.get("findings") or chart_findings),
+        topic=str(report_data.get("display_topic") or report_data.get("topic") or ""),
+    )
+    for exhibit in exhibits:
+        graphics[exhibit["key"]] = exhibit["svg"]
+    report_data["map_exhibits"] = [
+        {k: v for k, v in exhibit.items() if k != "svg"}
+        | {"asset": f"assets/{MAP_ASSET_DIR}/{exhibit['key']}.svg"}
+        for exhibit in exhibits
+    ]
+
+    companion = report_data.get("companion_maps") or {}
+    if companion.get("maps"):
+        graphics["model_contest"] = contest_heatmap_svg(companion.get("contest"))
+        graphics["bad_citations"] = bad_citations_svg(companion.get("bad_citations"))
+        companion_exhibits = companion_map_exhibits(companion)
+        for exhibit in companion_exhibits:
+            graphics[exhibit["key"]] = exhibit["svg"]
+        report_data["companion_map_exhibits"] = [
+            {k: v for k, v in exhibit.items() if k != "svg"}
+            | {"asset": f"assets/{MAP_ASSET_DIR}/{exhibit['key']}.svg"}
+            for exhibit in companion_exhibits
+        ]
+    else:
+        report_data.pop("companion_map_exhibits", None)
 
     dossiers = build_model_dossiers(
         ranked,

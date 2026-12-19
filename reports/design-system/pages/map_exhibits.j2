@@ -1,0 +1,12 @@
+{% from "components/macros.j2" import section_head, exhibit_figure %}
+{% set maps = (content.exhibits or []) | selectattr("group", "equalto", "map") | list %}
+{% if maps %}
+<section class="page page--map-exhibits" id="knowledge-map">
+  {{ section_head("Knowledge Map",
+     "The findings organized the way MoyoMap shows them: topic, themes, then the claims under each theme.",
+     "Each exhibit is a static view of the map. Open the interactive map to expand every claim, read citations, and run follow-up investigations.") }}
+  {% for ex in maps %}
+    {{ exhibit_figure(ex, graphics) }}
+  {% endfor %}
+</section>
+{% endif %}

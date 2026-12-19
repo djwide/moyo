@@ -43,6 +43,7 @@ from pipeline.cluster import cluster_claims
 from pipeline.score import score_report
 from pipeline.synthesize import synthesize
 from pipeline.graphics import ASSET_NAMES, generate_graphics, load_graphics_assets
+from pipeline.knowledge import build_knowledge_profile
 from pipeline.content import write_content_package
 from pipeline.email_alert import write_alert_email
 from pipeline.textclean import find_markdown_residue, markdown_to_html, plain_text
@@ -459,6 +460,116 @@ def apply_early_summaries(early: Any, claims: list[dict]) -> int:
             written += 1
     return written
 
+def apply_knowledge_and_drift(report_data: dict, cfg: dict, run_dir: Path) -> None:
+    """Knowledge profile (known / found / inferred, consensus) and drift."""
+    knowledge_cfg = cfg.get("knowledge") or {}
+    if knowledge_cfg.get("enabled", True):
+        probes = knowledge_cfg.get("probes_enabled")
+        profile = build_knowledge_profile(
+            report_data,
+            web_search_models=list(knowledge_cfg.get("web_search_models") or []),
+            probes_enabled=None if probes is None else bool(probes),
+            unknown_without_signal=bool(knowledge_cfg.get("unknown_without_signal", False)),
+        )
+        modes = profile.get("modes") or {}
+        print(
+            "  → knowledge: "
+            + ", ".join(f"{k}={v}" for k, v in modes.items())
+            + f"; consensus={(profile.get('consensus') or {}).get('consensus', 0)}",
+            file=sys.stderr,
+        )
+    baseline_path = (cfg.get("drift") or {}).get("baseline")
+    if baseline_path:
+        path = Path(str(baseline_path))
+        if not path.is_absolute():
+            path = run_dir / path
+        try:
+            baseline = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            print(f"  warn: drift baseline unreadable ({exc}); skipping drift", file=sys.stderr)
+        else:
+            from pipeline.drift import build_drift
+
+            drift = build_drift(report_data, baseline)
+            print(
+                f"  → drift vs {drift.get('baseline_run_id') or path.name}: "
+                f"new={drift['new']} retained={drift['retained']} dropped={drift['dropped']}",
+                file=sys.stderr,
+            )
+
+
+def apply_citation_fact_check(report_data: dict, cfg: dict, *, dry_run: bool) -> None:
+    """Open cited sources and judge whether they support the claim."""
+    fc_cfg = cfg.get("factcheck") or {}
+    if not fc_cfg.get("enabled", True):
+        return
+    if dry_run:
+        print("  → citation fact-check skipped (dry run)", file=sys.stderr)
+        return
+    if report_data.get("citation_check") and not fc_cfg.get("refresh", False):
+        print("  → citation fact-check kept from previous build", file=sys.stderr)
+        return
+    from pipeline.factcheck import apply_fact_check
+
+    try:
+        summary = apply_fact_check(report_data, config=fc_cfg)
+    except Exception as exc:  # never block the written report on the check
+        print(f"  warn: citation fact-check failed: {exc}", file=sys.stderr)
+        return
+    print(
+        f"  → citation fact-check: {summary['checked']} checked, "
+        f"{summary['totals'].get('supported', 0)} supported",
+        file=sys.stderr,
+    )
+
+
+def apply_companion_map_analysis(report_data: dict, run_dir: Path, graphics_cfg: dict) -> None:
+    """Fold ``companion_maps.json`` (written by the worker) into report_data.
+
+    No file means no companion maps: the disagreement page is simply absent.
+    """
+    from pipeline.companion_maps import apply_companion_maps
+
+    try:
+        analysis = apply_companion_maps(
+            report_data, run_dir, aliases=graphics_cfg.get("model_aliases") or {}
+        )
+    except Exception as exc:  # never block the written report on this page
+        print(f"  warn: companion maps unreadable ({exc}); skipping", file=sys.stderr)
+        report_data.pop("companion_maps", None)
+        return
+    if analysis:
+        print(
+            f"  → companion maps: {len(analysis['maps'])} maps, "
+            f"{len(analysis['contested'])} disputed claims",
+            file=sys.stderr,
+        )
+
+
+def ensure_tree_layout(run_dir: Path, cfg: dict, *, dry_run: bool) -> None:
+    """Organize findings into tree_layout.json for the map exhibits.
+
+    MoyoMap scans already wrote one. Storefront reports build it here with the
+    utility LLM; without one, the exhibits fall back to finding categories.
+    """
+    if (run_dir / "tree_layout.json").is_file():
+        return
+    map_cfg = cfg.get("map_exhibits") or {}
+    if not map_cfg.get("enabled", True) or not map_cfg.get("organize", True) or dry_run:
+        return
+    try:
+        from pipeline.organize import apply_document_graph, utility_organize_client
+
+        client = utility_organize_client()
+        if client is None:
+            return
+        apply_document_graph(run_dir, auto_label=False, client=client)
+        if (run_dir / "tree_layout.json").is_file():
+            print(f"  → map layout → {run_dir / 'tree_layout.json'}", file=sys.stderr)
+    except Exception as exc:
+        print(f"  warn: map layout failed ({exc}); exhibits use categories", file=sys.stderr)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="MOYO exploration processor")
     ap.add_argument("-e", "--exploration", type=Path, help="Path to exploration.md")
@@ -873,6 +984,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         if map_collapse:
             report_data["map_collapse"] = map_collapse
+        apply_knowledge_and_drift(report_data, cfg, run_dir)
         report_data_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"  → {report_data_path}", file=sys.stderr)
     elif start > stage_index("score"):
@@ -890,6 +1002,8 @@ def main(argv: list[str] | None = None) -> int:
             report_data["subject_detail"] = subject_detail
         if render_cfg.get("audience") and not report_data.get("audience"):
             report_data["audience"] = str(render_cfg.get("audience"))
+        if not report_data.get("knowledge"):
+            apply_knowledge_and_drift(report_data, cfg, run_dir)
 
     if want("synthesize"):
         print("[3] synthesize", file=sys.stderr)
@@ -916,6 +1030,8 @@ def main(argv: list[str] | None = None) -> int:
             report_data["subject_detail"] = subject_detail
         if render_cfg.get("audience"):
             report_data["audience"] = str(render_cfg.get("audience"))
+        apply_citation_fact_check(report_data, cfg, dry_run=bool(args.dry_run))
+        apply_companion_map_analysis(report_data, run_dir, graphics_cfg)
         report_data = synthesize(
             report_data,
             prompts_dir=REPORTS_ROOT / "prompts",
@@ -936,6 +1052,8 @@ def main(argv: list[str] | None = None) -> int:
             exploration,
             aliases=graphics_cfg.get("model_aliases") or {},
         )
+        if not args.keep_graphics:
+            ensure_tree_layout(run_dir, cfg, dry_run=bool(args.dry_run))
         if args.keep_graphics:
             graphics = load_graphics_assets(run_dir, emit=emit or None)
             print(f"  → kept {len(graphics)} SVG figures from assets/", file=sys.stderr)

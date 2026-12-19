@@ -328,7 +328,7 @@ def topic_from_exploration(path: Path) -> str:
 
 
 _STRATEGY_RE = re.compile(
-    r"`(original|paraphrase|translate|summarize|typo|abstract|shuffle)`",
+    r"`(original|paraphrase|translate|summarize|typo|abstract|shuffle|recall|infer)`",
     re.I,
 )
 _FUZZ_MODE_RE = re.compile(r"_Fuzz mode:\s*`([^`]+)`_", re.I)
