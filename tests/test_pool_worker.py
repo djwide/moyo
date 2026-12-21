@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -146,6 +147,15 @@ def test_map_run_takes_reserved_slot_ahead_of_scan():
     assert gate.try_acquire("map-1", map_run=True)
     assert gate.running == 4
     assert gate.running_scans == 3
+
+
+def test_queued_order_expires_after_pubsub_retention():
+    now = datetime(2026, 12, 21, tzinfo=timezone.utc)
+    fresh = {"queuedAt": now - timedelta(hours=2), "reportStatus": "queued"}
+    stale = {"queuedAt": "2026-09-26T22:02:22.812Z", "reportStatus": "queued"}
+    assert not pool_worker.queued_order_is_expired(fresh, now=now)
+    assert pool_worker.queued_order_is_expired(stale, now=now)
+    assert not pool_worker.queued_order_is_expired({"reportStatus": "queued"}, now=now)
 
 
 def test_scan_nacks_while_map_is_queued():

@@ -28,7 +28,9 @@ subscription a dead-letter topic so a poison message does not retry forever.
 Up to ``MOYO_POOL_MAX_MESSAGES`` orders (default 4) run at once. MoyoMap
 map-pipeline runs take any free slot. Moyo Scan orders wait while a map run
 is queued, and they never occupy more than ``MOYO_POOL_SCAN_MAX_SLOTS``
-(default 3) slots. The last ``MOYO_POOL_CHILD_RESERVED_SLOTS`` (default 1)
+(default 3) slots. A queued order older than the Pub/Sub retention window
+is marked failed and does not hold scans. The last
+``MOYO_POOL_CHILD_RESERVED_SLOTS`` (default 1)
 of those slots stay available for map work, including orders with
 ``poolPriority == "report_child"``: map expansions started by a report
 build that is waiting on them. Without the reservation, a few reports each
@@ -53,6 +55,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -83,6 +86,10 @@ REPORT_CHILD_PRIORITY = "report_child"
 MAP_KIND = "map"
 SCAN_KIND = "scan"
 QUEUED_MAP_SCAN_LIMIT = 50
+# Matches moyo-work-pull message retention. After this, Pub/Sub has dropped
+# the message, so a still-queued document cannot start and must not block scans.
+QUEUED_WORK_MAX_AGE = timedelta(days=7)
+EXPIRED_QUEUE_ERROR = "Queued work expired before a worker claimed it."
 
 
 def _order_data(order_id: str) -> dict[str, Any]:
@@ -135,8 +142,74 @@ def order_kind(order_id: str, priority_hint: str = "") -> str:
     return MAP_KIND if order_is_map_run(_order_data(order_id), priority_hint) else SCAN_KIND
 
 
+def _as_utc(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if parsed.tzinfo is None:
+            return parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    return None
+
+
+def queue_time(data: dict[str, Any] | None) -> datetime | None:
+    """When this order entered the queue. Falls back to the last update."""
+    row = data or {}
+    for key in ("queuedAt", "updatedAt", "createdAt"):
+        stamp = _as_utc(row.get(key))
+        if stamp is not None:
+            return stamp
+    return None
+
+
+def queued_order_is_expired(data: dict[str, Any] | None, *, now: datetime | None = None) -> bool:
+    """True when a queued order is older than the Pub/Sub retention window."""
+    stamp = queue_time(data)
+    if stamp is None:
+        return False
+    current = now or datetime.now(timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return current - stamp > QUEUED_WORK_MAX_AGE
+
+
+def _abandon_expired_queued_order(db: Any, collection: str, order_id: str, data: dict[str, Any]) -> None:
+    """Mark one abandoned queued order failed so it leaves the queue."""
+    if str(data.get("reportStatus") or "").strip().lower() != "queued":
+        return
+    if not queued_order_is_expired(data):
+        return
+    now = datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+    try:
+        ref = db.collection(collection).document(order_id)
+        fresh = ref.get()
+        current = fresh.to_dict() if fresh.exists else None
+        if not current or str(current.get("reportStatus") or "").strip().lower() != "queued":
+            return
+        if not queued_order_is_expired(current):
+            return
+        ref.update(
+            {
+                "reportStatus": "failed",
+                "error": EXPIRED_QUEUE_ERROR,
+                "completedAt": now,
+                "generationFinishedAt": now,
+                "updatedAt": now,
+            }
+        )
+        logger.info("expired queued order %s", order_id)
+    except Exception as exc:
+        logger.warning("could not expire queued order %s: %s", order_id, exc)
+
+
 def queued_map_waiting(exclude_order_id: str = "") -> bool:
-    """True when another queued MoyoMap map-pipeline order is waiting."""
+    """True when another queued MoyoMap map-pipeline order can still start."""
     try:
         from cloud_worker import (
             _init_firebase_app,
@@ -166,7 +239,11 @@ def queued_map_waiting(exclude_order_id: str = "") -> bool:
                 if snap.id in seen or snap.id == exclude_order_id:
                     continue
                 seen.add(snap.id)
-                if order_is_map_run(snap.to_dict() or {}):
+                data = snap.to_dict() or {}
+                if queued_order_is_expired(data):
+                    _abandon_expired_queued_order(db, collection, snap.id, data)
+                    continue
+                if order_is_map_run(data):
                     return True
         return False
     except Exception as exc:

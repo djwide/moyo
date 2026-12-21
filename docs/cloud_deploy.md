@@ -15,7 +15,8 @@ updates job `moyo-report-worker-no-vpc`, and updates worker pool
 
 The pool prefers MoyoMap map-pipeline runs over Moyo Scan orders. Scans wait
 while a map run is queued and use at most 3 slots, so a waiting map can still
-start.
+start. A queued order older than the 7-day Pub/Sub retention window no longer
+holds scans, and the pool marks it failed.
 
 ## GCP setup (outside this repo)
 
