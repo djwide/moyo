@@ -13,6 +13,10 @@ The build pushes `us-central1-docker.pkg.dev/senteguard-website/moyo/worker:${BU
 updates job `moyo-report-worker-no-vpc`, and updates worker pool
 `moyo-interactive-worker` (`python pool_worker.py`).
 
+The pool prefers MoyoMap map-pipeline runs over Moyo Scan orders. Scans wait
+while a map run is queued and use at most 3 slots, so a waiting map can still
+start.
+
 ## GCP setup (outside this repo)
 
 ### 1. Cloud Build service account permissions

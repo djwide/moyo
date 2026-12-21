@@ -11,6 +11,9 @@ def format_int(value: Any) -> str:
     try:
         return f"{int(round(float(value))):,}"
     except (TypeError, ValueError):
+        # Pre-formatted values ("36%", "—") pass through unchanged.
+        if isinstance(value, str) and value.strip():
+            return value.strip()
         return "0"
 
 

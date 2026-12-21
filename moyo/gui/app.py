@@ -19,7 +19,7 @@ from PyQt5.QtWidgets import (
     QListWidget, QListWidgetItem, QPlainTextEdit, QSizePolicy, QInputDialog,
 )
 from PyQt5.QtCore import Qt, QThread, pyqtSignal, QObject
-from PyQt5.QtGui import QFont, QColor, QIcon
+from PyQt5.QtGui import QFont, QColor, QIcon, QPixmap
 
 # When running without an editable install, add the repo root so that
 # "moyo" and "shared_utils" are importable.  With `pip install -e .` this
@@ -4105,10 +4105,31 @@ class BuildReportTab(QWidget):
         self.log.append(f"Failed: {message}")
 
 
+def _gui_assets_dir() -> Path:
+    return Path(__file__).resolve().parent / "assets"
+
+
 def _gui_icon() -> QIcon:
     """Return the moyo desktop logo as a QIcon (empty if the asset is missing)."""
-    icon_path = Path(__file__).resolve().parent / "assets" / "MoyoDesktopLogo.png"
+    icon_path = _gui_assets_dir() / "MoyoDesktopLogo.png"
     return QIcon(str(icon_path)) if icon_path.is_file() else QIcon()
+
+
+def _gui_wordmark_label(height: int = 28) -> QLabel:
+    """Wordmark from the MoyoMap site, for light GUI backgrounds."""
+    label = QLabel()
+    logo_path = _gui_assets_dir() / "moyo-logo.png"
+    if logo_path.is_file():
+        pixmap = QPixmap(str(logo_path))
+        if not pixmap.isNull():
+            label.setPixmap(
+                pixmap.scaledToHeight(height, Qt.SmoothTransformation)
+            )
+            label.setAccessibleName("Moyo")
+            return label
+    label.setText("Moyo")
+    label.setFont(QFont("Arial", 16, QFont.Bold))
+    return label
 
 
 class MoyoScanTab(QWidget):
@@ -4124,9 +4145,14 @@ class MoyoScanTab(QWidget):
         layout.setContentsMargins(24, 24, 24, 24)
         layout.setSpacing(12)
 
+        header = QHBoxLayout()
+        header.setContentsMargins(0, 0, 0, 0)
+        header.addWidget(_gui_wordmark_label(32))
         title = QLabel("Moyo Scan")
         title.setFont(QFont("Arial", 16, QFont.Bold))
-        layout.addWidget(title)
+        header.addWidget(title)
+        header.addStretch(1)
+        layout.addLayout(header)
 
         form = QFormLayout()
         form.setHorizontalSpacing(16)
@@ -4342,6 +4368,8 @@ class MoyoGUI(QMainWindow):
         central_widget.setLayout(layout)
 
         bar = QHBoxLayout()
+        bar.addWidget(_gui_wordmark_label(28))
+        bar.addSpacing(12)
         bar.addWidget(QLabel("Project:"))
         self.project_combo = QComboBox()
         self.project_combo.setMinimumWidth(240)

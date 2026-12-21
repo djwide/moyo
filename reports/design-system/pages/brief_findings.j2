@@ -1,32 +1,31 @@
 {% from "components/macros.j2" import section_head %}
 {% set page = content.pages.brief_findings or {} %}
-{% set rows = (content.meta.brief or {}).rows or [] %}
+{% set leads = (content.meta.brief or {}).leads or [] %}
 <section class="page page--brief-findings" id="priority-leads">
   {{ section_head(page.title or "Priority Leads", page.takeaway, page.body) }}
-  {% if rows %}
-  <table class="brief-table">
-    <thead>
-      <tr>
-        <th>Finding</th>
-        <th>Why it matters</th>
-        <th>Evidence status</th>
-        <th>Models</th>
-        <th>Next verification step</th>
-      </tr>
-    </thead>
-    <tbody>
-      {% for row in rows %}
-      <tr>
-        <td class="brief-table__finding">{{ row.finding }}</td>
-        <td>{{ row.why }}</td>
-        <td>{{ row.evidence }}</td>
-        <td>{{ row.models }}</td>
-        <td>{{ row.next_step }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
+  {% for lead in leads %}
+  <article class="lead-card">
+    <header class="lead-card__head">
+      <span class="lead-card__no">{{ loop.index }}</span>
+      <span class="mono lead-card__id">{{ lead.id }}</span>
+      <span class="lead-card__area">{{ lead.area }}</span>
+      <span class="dim-chips">
+        {% for c in lead.chips %}<span class="dim-chip dim-chip--{{ c.dim }} dim-chip--{{ c.value | lower | replace(' ', '-') }}"><span class="dim-chip__k">{{ c.label }}</span> {{ c.value }}</span>{% endfor %}
+      </span>
+    </header>
+    <p class="lead-card__claim">{{ lead.claim }}</p>
+    <dl class="lead-card__grid">
+      <div><dt>Evidence status</dt><dd>{{ lead.evidence }}. {{ lead.evidence_note }}.{% if lead.models %} Returned by {{ lead.models }}.{% endif %}</dd></div>
+      <div><dt>If true</dt><dd>{{ lead.implications }}</dd></div>
+      <div><dt>What the evidence is missing</dt><dd>{{ lead.missing }}</dd></div>
+      <div class="lead-card__action"><dt>Recommended verification</dt><dd>{{ lead.action }}</dd></div>
+    </dl>
+    <p class="lead-card__links">
+      <a href="#{{ lead.anchor }}">Claim {{ lead.id }} in the inventory</a>
+      {% for c in lead.citations %} · <a href="{{ c.url }}">{{ c.ref }} {{ c.label | truncate(48, True, '…') }}</a>{% endfor %}
+    </p>
+  </article>
   {% else %}
   <p class="section-lede">No lead finding is available for this run.</p>
-  {% endif %}
+  {% endfor %}
 </section>

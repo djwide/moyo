@@ -56,9 +56,27 @@ from pipeline.overview import (
     model_count,
     number_word,
     reproduction,
-    verification_plan,
 )
 from pipeline.sources import build_source_registry
+from pipeline.addons import build_addons
+from pipeline.analysis import fallback_reconstruction
+from pipeline.client_content import (
+    evidence_page,
+    executive_blocks,
+    executive_kpis,
+    lead_rank,
+    priority_leads,
+    verification_section,
+)
+from pipeline.dimensions import (
+    annotate_dimensions,
+    citation_check_summary,
+    dimension_profile,
+    dims_chips,
+)
+from pipeline.model_compare import compare_models
+from pipeline.themes import organize_themes, theme_rows
+from pipeline.verification import area_label, build_tasks, classify_area, verification_action
 from pipeline.textclean import plain_text, strip_markdown
 
 
@@ -578,7 +596,7 @@ def _brief_package(
 
 
 _SIGNIFICANCE_RANK = {"High": 0, "Medium": 1, "Low": 2}
-_KNOWLEDGE_SHORT = {"recalled": "Known", "retrieved": "Found", "inferred": "Inferred"}
+_KNOWLEDGE_SHORT = {"recalled": "No search", "retrieved": "Web search", "inferred": "Inference"}
 _CHECK_SHORT = (
     ("supported", "Source confirms"),
     ("partial", "Source partly confirms"),
@@ -601,31 +619,35 @@ def _citation_check_short(finding: dict[str, Any]) -> str:
 def _claim_inventory(
     findings: list[dict[str, Any]],
     aliases: dict[str, str],
+    theme_of: dict[str, str] | None = None,
 ) -> list[dict[str, Any]]:
-    """Every distinct finding, ordered by significance, then evidence status."""
-    rows = [
-        {
-            "id": present_id(f) or f.get("cluster_id") or f.get("claim_id"),
-            "claim": plain_text(f.get("claim") or ""),
-            "evidence_status": f.get("evidence_status") or evidence_status(f),
-            "significance": f.get("significance") or research_significance(f),
-            "models": ", ".join(finding_models(f, aliases)),
-            "n_models": model_count(f, aliases),
-            "source_refs": list(f.get("source_refs") or []),
-            "knowledge": _KNOWLEDGE_SHORT.get(str(f.get("knowledge_mode") or ""), ""),
-            "citation_check": _citation_check_short(f),
-        }
-        for f in findings
-    ]
-    rows.sort(
-        key=lambda row: (
-            _SIGNIFICANCE_RANK.get(row["significance"], 3),
-            EVIDENCE_ORDER.index(row["evidence_status"])
-            if row["evidence_status"] in EVIDENCE_ORDER
-            else len(EVIDENCE_ORDER),
-            -row["n_models"],
+    """Every distinct finding, ordered by significance, evidence, then agreement."""
+    theme_of = theme_of or {}
+    ordered = sorted(findings, key=lead_rank)
+    rows = []
+    for f in ordered:
+        dims = f.get("dimensions") or {}
+        rows.append(
+            {
+                "id": present_id(f) or f.get("cluster_id") or f.get("claim_id"),
+                "claim_id": f.get("claim_id"),
+                "moyomap_node_id": f.get("moyomap_node_id"),
+                "claim": plain_text(f.get("claim") or ""),
+                "evidence_status": f.get("evidence_status") or evidence_status(f),
+                "significance": dims.get("significance") or research_significance(f),
+                "evidence": dims.get("evidence") or "Unchecked",
+                "evidence_note": dims.get("evidence_note") or "",
+                "agreement": dims.get("agreement_label") or "",
+                "models": ", ".join(finding_models(f, aliases)),
+                "n_models": model_count(f, aliases),
+                "source_refs": list(f.get("source_refs") or []),
+                "knowledge": _KNOWLEDGE_SHORT.get(str(f.get("knowledge_mode") or ""), ""),
+                "citation_check": _citation_check_short(f),
+                "theme": theme_of.get(str(f.get("claim_id") or ""), ""),
+                "area": area_label(classify_area(f)),
+                "action": verification_action(f),
+            }
         )
-    )
     return rows
 
 
@@ -928,10 +950,14 @@ def _clip_claim(text: str, limit: int = 220) -> str:
 
 def _onepage_row(finding: dict[str, Any]) -> dict[str, Any]:
     n = _model_count(finding)
+    dims = finding.get("dimensions") or {}
     return {
         "claim": _clip_claim(plain_text(finding.get("claim") or "")),
-        "evidence": evidence_status(finding),
-        "significance": research_significance(finding),
+        "evidence": dims.get("evidence") or "Unchecked",
+        "evidence_note": dims.get("evidence_note") or "",
+        "significance": dims.get("significance") or research_significance(finding),
+        "agreement": dims.get("agreement_label") or ("1 model" if n == 1 else f"{n} models"),
+        "chips": dims_chips(finding),
         "models": n,
         "models_label": "1 model" if n == 1 else f"{n} models",
     }
@@ -973,43 +999,77 @@ def _onepage_sheet(
     display_topic: str,
     n_attempted: int,
     n_substantive: int,
+    citation: dict[str, Any] | None = None,
+    profile: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    ranked = sorted(findings, key=lambda finding: sort_key(finding, audience))
+    ranked = sorted(
+        findings,
+        key=lambda finding: (lead_rank(finding), sort_key(finding, audience)),
+    )
     distinct = len(findings)
     high = sum(1 for finding in findings if research_significance(finding) == "High")
     linked = sum(1 for finding in findings if evidence_status(finding) == SOURCE_LINKED)
     cross = sum(1 for finding in findings if _model_count(finding) >= 2)
-    cross_open = sum(
-        1 for finding in findings
-        if evidence_status(finding) == "Cross-model corroborated"
-    )
-    single_open = sum(
-        1 for finding in findings
-        if evidence_status(finding) == "Single-model lead"
+    profile = profile or dimension_profile(findings)
+    levels = profile.get("evidence") or {}
+    cited_unchecked = sum(
+        1
+        for finding in findings
+        if (finding.get("dimensions") or {}).get("evidence") == "Unchecked"
+        and (finding.get("dimensions") or {}).get("source_cited")
     )
     leads = _extracted_lead_count(findings)
     lang = _language_phrase(languages)
     models_word = "One model" if models == 1 else f"{number_word(models).capitalize()} models"
     responded = n_substantive or models
     attempted = n_attempted or models
+    def _ev(finding: dict[str, Any]) -> str:
+        return (finding.get("dimensions") or {}).get("evidence") or "Unchecked"
+
+    # Priority: high significance with a source that at least partly holds up,
+    # then high significance whose cited source has not been checked yet.
     priority, seen = _take_onepage_rows(
         ranked,
         lambda finding: (
-            evidence_status(finding) == SOURCE_LINKED
-            and research_significance(finding) == "High"
+            research_significance(finding) == "High"
+            and _ev(finding) in {"Supported", "Partial"}
         ),
     )
     if len(priority) < 4:
         more, seen = _take_onepage_rows(
             ranked,
             lambda finding: (
-                evidence_status(finding) == SOURCE_LINKED
-                and research_significance(finding) == "Medium"
+                research_significance(finding) == "High"
+                and _ev(finding) == "Unchecked"
+                and evidence_status(finding) == SOURCE_LINKED
             ),
             limit=4 - len(priority),
             seen=seen,
         )
         priority.extend(more)
+    queue, _ = _take_onepage_rows(
+        ranked,
+        lambda finding: (
+            research_significance(finding) == "High"
+            and (
+                _ev(finding) == "Unsupported"
+                or (_ev(finding) == "Unchecked" and evidence_status(finding) != SOURCE_LINKED)
+            )
+        ),
+        seen=seen,
+    )
+    check_line = ""
+    if citation:
+        rows = {row["key"]: row["count"] for row in citation.get("rows") or []}
+        check_line = (
+            f"{citation['supported']} of {citation['checked']} selected citation checks "
+            f"({citation['supported_pct']}%) fully support their claim · "
+            f"{rows.get('partial', 0)} partly · "
+            f"{rows.get('unsupported', 0) + rows.get('contradicted', 0)} do not · "
+            f"{rows.get('dead', 0)} dead link{'s' if rows.get('dead', 0) != 1 else ''} · "
+            f"{rows.get('unjudged', 0)} not judged (paywalled). "
+            "Selected checks on top-ranked findings, not a rate for every finding."
+        )
     return {
         "headline": (
             f"{models_word} surfaced {distinct} distinct findings; "
@@ -1021,28 +1081,33 @@ def _onepage_sheet(
         "kpis": [
             {"value": distinct, "label": "Distinct findings"},
             {"value": high, "label": "High significance"},
-            {"value": linked, "label": "Source-linked"},
-            {"value": cross, "label": "Cross-model corroborated"},
+            (
+                {"value": f"{citation['supported_pct']}%", "label": "Checked citations fully supporting"}
+                if citation
+                else {"value": linked, "label": "Cite a source (none checked yet)"}
+            ),
+            {"value": cross, "label": "Returned by 2+ models"},
         ],
         "priority": priority,
-        "queue": _take_onepage_rows(
-            ranked,
-            lambda finding: (
-                research_significance(finding) == "High"
-                and evidence_status(finding) != SOURCE_LINKED
-            ),
-        )[0],
+        "queue": queue,
+        "check_line": check_line,
         "profile": (
-            f"Source-linked {linked} · "
-            f"Cross\u2011model, no source {cross_open} · "
-            f"Single\u2011model, no source {single_open}"
+            f"Supported {levels.get('Supported', 0)} · "
+            f"Partial {levels.get('Partial', 0)} · "
+            f"Unsupported {levels.get('Unsupported', 0)} · "
+            f"Unchecked {levels.get('Unchecked', 0)} "
+            f"({cited_unchecked} of them cite a source not yet opened or judged)"
+        ),
+        "dimension_note": (
+            "Significance: how much it matters if true. Evidence: what opened sources "
+            "establish. Agreement: how many models returned it, not whether it is accurate."
         ),
         "coverage": f"{responded}/{attempted} models responded · {lang}",
         "method": (
             "Moyo maps what AI systems surface about a subject. "
-            "Findings without confirmed source support are unvalidated "
+            "Findings without a checked supporting source are unvalidated "
             "inferences. Model agreement is not factual validation; "
-            "source-linked claims should still be checked against the "
+            "even supported claims should be checked against the "
             "underlying record before reliance."
         ),
     }
@@ -1056,6 +1121,8 @@ def build_content_doc(
     isvf_path: Path | None = None,
     include_remediation: bool = False,
     llm_config: dict[str, Any] | None = None,
+    addons: list[str] | None = None,
+    moyomap_url: str = "",
 ) -> dict[str, Any]:
     """Structured content document consumed by design-system templates."""
     counts = report_data.get("counts") or {}
@@ -1080,6 +1147,17 @@ def build_content_doc(
         row["provenance"] = provenance_label(row, voice)
         row["evidence_status"] = evidence_status(row)
         row["significance"] = research_significance(row)
+    # Three independent dimensions: significance, evidence, agreement.
+    n_answering = len(
+        {
+            short_model_name(str(m), aliases or {})
+            for f in findings_enriched
+            for m in (f.get("source_models") or [f.get("source_model")])
+            if m
+        }
+    )
+    annotate_dimensions(findings_enriched, n_answering)
+    annotate_dimensions(findings, n_answering)
     shown, parked = presentation_rows(findings, voice)
     top = _sync_top_finding_english(top, shown or findings)
     shown_ids = {row.get("claim_id") for row in shown}
@@ -1267,15 +1345,92 @@ def build_content_doc(
         aliases=alias_map if isinstance(alias_map, dict) else {},
         rows=page_rows,
     )
-    exec_page["blocks"] = brief["blocks"]
-    exec_page["takeaway"] = brief["takeaway"]
-
     alias_dict = alias_map if isinstance(alias_map, dict) else {}
+    analysis = dict(report_data.get("analysis") or {})
+    citation = citation_check_summary(report_data.get("citation_check"))
+    profile = dimension_profile(findings)
+    tasks = build_tasks(findings)
+    leads = priority_leads(
+        findings,
+        analysis,
+        model_labels=lambda f: _model_labels(f, alias_dict),
+    )
+    exec_page["blocks"] = executive_blocks(
+        findings,
+        analysis=analysis,
+        citation=citation,
+        profile=profile,
+        tasks=tasks,
+        leads=leads,
+    )
+    n_high = profile["significance"].get("High", 0)
+    exec_page["takeaway"] = (
+        f"{n_high} of {len(findings)} findings are high significance"
+        + (
+            f"; {citation['supported']} of {citation['checked']} selected citation "
+            f"checks ({citation['supported_pct']}%) fully support their claim."
+            if citation
+            else "; no cited source has been checked yet."
+        )
+    )
+    brief["kpis"], brief["secondary"] = executive_kpis(profile, citation)
+    brief["leads"] = leads
+    supported_leads = sum(1 for lead in leads if lead["evidence"] == "Supported")
+    brief["leads_takeaway"] = (
+        f"{number_word(len(leads)).capitalize()} matters to verify first; "
+        f"{number_word(supported_leads)} {'has' if supported_leads == 1 else 'have'} "
+        "a source that fully supports the claim."
+        if leads
+        else "No lead finding is available for this run."
+    )
+
     roster = list(explore_meta.get("models_tested") or []) or None
     overview = exposure_overview(findings, alias_dict, roster)
     comparison = reproduction(findings, alias_dict, roster)
-    evidence_summary = evidence_quality(findings, sources)
-    plan = verification_plan(findings, alias_dict)
+    evidence_summary = evidence_page(profile, citation, evidence_quality(findings, sources))
+    plan = verification_section(tasks, findings)
+
+    themes = list(report_data.get("themes") or []) or organize_themes(findings, None)
+    theme_of = {
+        str(cid): str(theme.get("title") or "")
+        for theme in themes
+        for cid in theme.get("claim_ids") or []
+    }
+    companion_raw = dict(report_data.get("companion_maps") or {})
+    theme_map = {
+        "source": (themes[0].get("source") if themes else None),
+        "rows": theme_rows(
+            themes,
+            findings,
+            questions=analysis.get("theme_questions") or {},
+            companion_maps=list(companion_raw.get("maps") or []),
+            map_url=moyomap_url,
+        ),
+    }
+    model_compare = compare_models(
+        findings,
+        aliases=alias_dict,
+        citation_check=report_data.get("citation_check"),
+        companion=companion_raw,
+        analysis=analysis,
+        languages=prompt_languages,
+    )
+    addon_keys = list(addons or [])
+    id_map = {
+        str(f.get("claim_id") or ""): str(present_id(f) or f.get("claim_id") or "")
+        for f in findings_enriched
+    }
+    addon_content = build_addons(
+        addon_keys,
+        findings=findings,
+        analysis=analysis,
+        id_map=id_map,
+        theme_rows=theme_map["rows"],
+        drift=report_data.get("drift"),
+        companion_disputes=list(companion_raw.get("contested") or []),
+        fact_problems=list((report_data.get("citation_check") or {}).get("checks") or []),
+        aliases=alias_dict,
+    )
     basis_extra: list[dict[str, Any]] = []
     if voice == "organization":
         basis_extra = build_next_steps(include_remediation=include_remediation)["basis"]["items"]
@@ -1303,8 +1458,10 @@ def build_content_doc(
         display_topic=display_topic or str(report_data.get("topic") or ""),
         n_attempted=n_attempted,
         n_substantive=n_substantive or n_models,
+        citation=citation,
+        profile=profile,
     )
-    inventory = _claim_inventory(findings, alias_dict)
+    inventory = _claim_inventory(findings, alias_dict, theme_of)
     methodology = _methodology_page(
         models_tested=models_tested,
         languages=prompt_languages,
@@ -1376,16 +1533,19 @@ def build_content_doc(
                 "title": "Priority Leads",
                 "takeaway": brief["leads_takeaway"],
                 "body": (
-                    "The highest-ranked leads. Each has one evidence status "
-                    "and one research significance."
+                    "Five matters, analyzed rather than listed. Each shows its "
+                    "significance, evidence, and agreement; what it would mean "
+                    "if true; what the evidence does not yet establish; and the "
+                    "specific step that would settle it."
                 ),
             },
             "evidence": {
                 "title": "Evidence and Source Quality",
                 "takeaway": evidence_summary["takeaway"],
                 "body": (
-                    "Evidence status is the conclusion; the excerpt is the "
-                    "exhibit. These are the models' own words for the top leads."
+                    "Evidence is what opened sources establish. Significance "
+                    "(stakes if true) and agreement (how many models returned a "
+                    "claim) are separate dimensions; neither is evidence."
                 ),
             },
             "model_comparison": {
@@ -1502,6 +1662,16 @@ def build_content_doc(
             audience=voice,
         ),
         "model_contrast": contrast,
+        "model_compare": model_compare,
+        "theme_map": theme_map,
+        "addons": addon_content,
+        "addon_keys": addon_keys,
+        "dimension_profile": profile,
+        "citation_summary": citation,
+        "citation_checks_export": list(
+            (report_data.get("citation_check") or {}).get("checks") or []
+        ),
+        "analysis_source": analysis.get("source") or "none",
         "chains": report_data.get("chains") or [],
         "followups": followups,
         "radar_averages": report_data.get("radar_averages") or {},
@@ -1577,28 +1747,56 @@ def render_report_md(content: dict[str, Any]) -> str:
         )
     lines.append("")
     lines += _section("brief_findings", "Priority Leads")
-    for row in (meta.get("brief") or {}).get("rows") or []:
-        lines.append(
-            f"- {row['finding']} — {row['evidence']}; {row['why']} "
-            f"Models: {row['models']}. Next: {row['next_step']}"
-        )
+    for lead in (meta.get("brief") or {}).get("leads") or []:
+        chips = " · ".join(f"{c['label']}: {c['value']}" for c in lead.get("chips") or [])
+        lines += [
+            f"### {lead['id']} — {lead['claim']}",
+            "",
+            f"_{chips}_ ({lead.get('evidence_note') or ''})",
+            "",
+            f"- If true: {lead['implications']}",
+            f"- Missing: {lead['missing']}",
+            f"- Verify: {lead['action']}",
+            "",
+        ]
     lines.append("")
     lines += _section("evidence", "Evidence and Source Quality")
-    for step in (content.get("evidence_summary") or {}).get("ladder") or []:
-        lines.append(f"- {step['label']}: {step['count']} ({step['pct']}%)")
+    for level in (content.get("evidence_summary") or {}).get("levels") or []:
+        lines.append(f"- {level['label']}: {level['count']} ({level['pct']}%), {level['high']} high significance")
+    citation = (content.get("evidence_summary") or {}).get("citation") or {}
+    for row in citation.get("rows") or []:
+        lines.append(f"- Citation check — {row['label']}: {row['count']} ({row['pct']}%)")
+    if citation.get("scope_note"):
+        lines += ["", f"_{citation['scope_note']}_"]
     lines.append("")
     lines += _section("model_comparison", "Cross-Model Comparison")
-    for note in (content.get("comparison") or {}).get("notes") or []:
-        lines.append(f"{note['marker']}. {note['why']}. {note['label']}")
+    for qa in (content.get("model_compare") or {}).get("questions") or []:
+        lines += [f"**{qa['q']}** {qa['a']}", ""]
     lines.append("")
+    for key in content.get("addon_keys") or []:
+        section = (content.get("addons") or {}).get(key) or {}
+        lines += [f"## {section.get('title') or key}", ""]
+        for item in section.get("items") or []:
+            lines.append(f"- **{item.get('title') or ''}** {item.get('body') or ''}")
+        for col in section.get("columns") or []:
+            lines += ["", f"### {col['title']}", ""]
+            for item in col.get("items") or []:
+                lines.append(f"- {item.get('point') or ''} {item.get('body') or ''}".rstrip())
+        if section.get("note"):
+            lines += ["", section["note"]]
+        lines.append("")
 
     plan = (content.get("next_steps") or {}).get("snapshot") or {}
     if plan.get("items"):
         lines += [f"## {plan.get('title') or 'Verification Plan'}", ""]
         if plan.get("takeaway"):
             lines += [f"**{plan['takeaway']}**", ""]
-        for item in plan["items"]:
-            lines.append(f"- **{item.get('title')}** — {item.get('body')}")
+        for task in plan.get("tasks") or []:
+            ids = ", ".join(c["id"] for c in task.get("claims") or [])
+            lines.append(f"- **{task['area']}** ({task['count']}) — {task['investigation']} [{ids}]")
+        if not plan.get("tasks"):
+            for item in plan["items"]:
+                lines.append(f"- **{item.get('title')}** — {item.get('body')}")
         lines.append("")
 
     method = pages.get("methodology") or {}
@@ -1653,6 +1851,8 @@ def write_content_package(
     isvf_path: Path | None = None,
     include_remediation: bool = False,
     llm_config: dict[str, Any] | None = None,
+    addons: list[str] | None = None,
+    moyomap_url: str = "",
 ) -> dict[str, Any]:
     """Write report.md, report.yaml, and SVG assets under run_dir.
 
@@ -1681,6 +1881,8 @@ def write_content_package(
             isvf_path=isvf_path,
             include_remediation=include_remediation,
             llm_config=llm_config,
+            addons=addons,
+            moyomap_url=moyomap_url,
         )
     assets_dir = run_dir / "assets"
     assets_dir.mkdir(parents=True, exist_ok=True)

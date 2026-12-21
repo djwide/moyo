@@ -30,7 +30,7 @@ python -m moyo.gui.app            # module entry point
 
 ### Desktop logo / shortcut (Windows → WSL)
 
-The window and taskbar icon is `moyo/gui/assets/MoyoDesktopLogo.png`.
+The window and taskbar icon is `moyo/gui/assets/MoyoDesktopLogo.png`. The in-window wordmark is `moyo/gui/assets/moyo-logo.png`, the same mark as moyomap.com.
 
 On your **Windows Desktop**:
 
@@ -322,7 +322,9 @@ moyo/gui/
 ├── app.py             # MoyoGUI + all tab classes + BackgroundWorker
 └── assets/
     ├── MoyoDesktopLogo.png   # window / taskbar icon
-    └── MoyoDesktopLogo.ico   # Windows Desktop shortcut icon
+    ├── MoyoDesktopLogo.ico   # Windows Desktop shortcut icon
+    ├── moyo-logo.png         # wordmark on light backgrounds
+    └── moyo-logo-dark.png    # wordmark on dark backgrounds
 ```
 
 Long-running operations (crawling, embedding, analysis, fuzzing) are

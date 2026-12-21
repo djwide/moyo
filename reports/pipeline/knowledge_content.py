@@ -14,19 +14,21 @@ from graphics.style import short_model_name
 from .companion_maps import provider_label
 from .drift import drift_takeaway
 from .factcheck import OUTCOME_LABELS, fact_check_detail, fact_check_takeaway
+from .analysis import fallback_reconstruction
 from .knowledge import MODE_LABELS, knowledge_takeaway
 
 FIGURE_ORDER = (
     # (key, title, caption)
-    ("knowledge_by_model", "What each model knows, found, and inferred",
-     "Findings per model, split by how the model produced them: recalled from its training "
-     "data with no web search, found only with web search, or inferred from other facts."),
+    ("knowledge_by_model", "How each model produced its findings",
+     "Findings per model, split by how the model produced them: generated without web search "
+     "(from training data), surfaced with web search, or a model-generated inference."),
     ("agreement_histogram", "How many models agree",
      "Each bar counts findings stated by that many models. Findings right of the dashed line "
      "were stated by at least half of the models that answered."),
-    ("inference_chains", "What the models inferred, and from what",
-     "Conclusions the models drew themselves (right) and the facts they said each rests on "
-     "(left). These are reasoning, not established facts."),
+    ("inference_chains", "Model-generated inferences, and what they rest on",
+     "Conclusions the models drew themselves (right) and the premises behind each (left). Solid "
+     "boxes are premises the model stated; dashed boxes are premises reconstructed by a separate "
+     "analysis call and are not the model's words. These are reasoning, not established facts."),
     ("citation_accuracy", "Do the cited sources say what the models claim?",
      "Every bar is one model's cited sources. Each source was opened and read against the "
      "claim it was cited for. The figure at the end is the share judged correct."),
@@ -106,6 +108,19 @@ def build_exhibits(
                     "group": "companion_map",
                 }
             )
+    # Reserved for content / model-comparison graphics (future graphics API):
+    # rows {key, title, caption, asset} render on the Cross-Model Comparison page.
+    for row in report_data.get("model_compare_exhibits") or []:
+        if row.get("key"):
+            exhibits.append(
+                {
+                    "key": row["key"],
+                    "title": row.get("title") or "Model comparison",
+                    "caption": row.get("caption") or "",
+                    "asset": row.get("asset"),
+                    "group": "model_compare",
+                }
+            )
     for number, exhibit in enumerate(exhibits, start=1):
         exhibit["number"] = number
         exhibit["label"] = f"Exhibit {number}"
@@ -154,6 +169,10 @@ def knowledge_content(
                 {
                     **row,
                     "models": _models(row.get("models"), aliases),
+                    # Reconstructed reasoning is a separate analysis call; never
+                    # mixed into the premises the model stated.
+                    "reconstructed": bool(row.get("reconstruction")),
+                    "reconstruction": row.get("reconstruction") or fallback_reconstruction(row),
                 }
                 for row in profile.get("inferences") or []
             ],
@@ -162,10 +181,12 @@ def knowledge_content(
                 "Each model answered the question three ways: a normal answer (with hosted web "
                 "search where the model supports it), a closed-book answer with search turned "
                 "off, and a reasoning probe asking what can be inferred and from which facts. "
-                "A finding counts as known if any model stated it without searching."
+                "A finding counts as generated without web search if any model stated it with "
+                "search turned off."
                 if profile.get("probes_used")
-                else "A finding counts as known when a model without web search stated it, and as "
-                "found when it appeared only in answers that used web search. Closed-book and "
+                else "A finding counts as generated without web search when a model without web "
+                "search stated it, and as surfaced with web search when it appeared only in answers "
+                "that used web search. Closed-book and "
                 "inference probes were not run for this scan."
             ),
         }

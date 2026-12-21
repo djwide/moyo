@@ -329,11 +329,20 @@ def generate_graphics(
     if report_data.get("drift"):
         graphics["drift"] = drift_svg(report_data["drift"], aliases=aliases)
 
-    exhibits = map_exhibits(
-        _load_tree_layout(out_dir),
-        list(report_data.get("findings") or chart_findings),
-        topic=str(report_data.get("display_topic") or report_data.get("topic") or ""),
-    )
+    # Themes: the MoyoMap layout when it splits the findings usefully, else the
+    # regrouped themes from the synthesize stage (rules here if that never ran).
+    from pipeline.themes import organize_themes, themes_layout
+
+    map_findings = list(report_data.get("findings") or chart_findings)
+    map_topic = str(report_data.get("display_topic") or report_data.get("topic") or "")
+    layout = _load_tree_layout(out_dir)
+    themes = report_data.get("themes")
+    if not themes:
+        themes = organize_themes(map_findings, layout)
+        report_data["themes"] = themes
+    if themes and themes[0].get("source") != "map":
+        layout = themes_layout(themes, map_topic)
+    exhibits = map_exhibits(layout, map_findings, topic=map_topic, max_theme_exhibits=2)
     for exhibit in exhibits:
         graphics[exhibit["key"]] = exhibit["svg"]
     report_data["map_exhibits"] = [

@@ -44,7 +44,9 @@ from pipeline.score import score_report
 from pipeline.synthesize import synthesize
 from pipeline.graphics import ASSET_NAMES, generate_graphics, load_graphics_assets
 from pipeline.knowledge import build_knowledge_profile
+from pipeline.addons import resolve_addons
 from pipeline.content import write_content_package
+from pipeline.exports import write_client_exports
 from pipeline.email_alert import write_alert_email
 from pipeline.textclean import find_markdown_residue, markdown_to_html, plain_text
 from pipeline.jinja_filters import register_filters
@@ -212,10 +214,15 @@ def render_pdfs(
         isvf_path=isvf_path,
         include_remediation=include_remediation,
         llm_config=(cfg.get("synthesize") or cfg.get("extract") or {}),
+        addons=selected_addons(cfg, report_data),
+        moyomap_url=str(
+            render_cfg.get("moyomap_url") or report_data.get("moyomap_url") or ""
+        ),
     )
 
     output_dir = run_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
+    outputs_extra = write_client_exports(content, output_dir)
 
     env = Environment(
         loader=FileSystemLoader(
@@ -270,7 +277,7 @@ def render_pdfs(
         "show_request_full_report": bool(render_cfg.get("show_request_full_report", True)),
     }
 
-    outputs: dict[str, Path] = {}
+    outputs: dict[str, Path] = dict(outputs_extra)
 
     def _warn_markdown(name: str, html: str) -> None:
         residue = find_markdown_residue(html)
@@ -546,6 +553,65 @@ def apply_companion_map_analysis(report_data: dict, run_dir: Path, graphics_cfg:
         )
 
 
+def selected_addons(cfg: dict, report_data: dict) -> list[str]:
+    """Config / --sections when given; otherwise what the last build used."""
+    configured = resolve_addons((cfg.get("sections") or {}).get("addons"))
+    return configured or resolve_addons(report_data.get("addons"))
+
+
+def apply_themes_and_analysis(
+    report_data: dict, cfg: dict, run_dir: Path, *, dry_run: bool
+) -> None:
+    """Dimensions, themes, and the analyst synthesis (both optional LLM calls).
+
+    Runs in the synthesize stage after the citation check, so evidence levels
+    reflect the opened sources. Failures never block the written report: the
+    content builders fall back to deterministic copy.
+    """
+    from pipeline.analysis import apply_report_analysis, make_client
+    from pipeline.themes import organize_themes
+
+    analysis_cfg = cfg.get("analysis") or {}
+    llm_cfg = cfg.get("synthesize") or cfg.get("extract") or {}
+    addons = selected_addons(cfg, report_data)
+    report_data["addons"] = addons
+    enabled = analysis_cfg.get("enabled", True) and not dry_run
+    try:
+        apply_report_analysis(
+            report_data,
+            llm_config=llm_cfg,
+            addons=addons,
+            dry_run=not enabled,
+            refresh=bool(analysis_cfg.get("refresh", False)),
+        )
+    except Exception as exc:
+        print(f"  warn: report analysis failed ({exc}); using fallback copy", file=sys.stderr)
+    layout = None
+    layout_path = run_dir / "tree_layout.json"
+    if layout_path.is_file():
+        try:
+            layout = json.loads(layout_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            layout = None
+    try:
+        client = make_client(llm_cfg) if enabled else None
+        themes = organize_themes(
+            list(report_data.get("findings") or []), layout, client=client
+        )
+        report_data["themes"] = themes
+        print(
+            f"  → themes: {len(themes)} ({themes[0]['source'] if themes else 'none'})",
+            file=sys.stderr,
+        )
+    except Exception as exc:
+        print(f"  warn: theme organization failed ({exc})", file=sys.stderr)
+    source = (report_data.get("analysis") or {}).get("source") or "none"
+    print(
+        f"  → analysis: {source}; add-on sections: {', '.join(addons) or 'none'}",
+        file=sys.stderr,
+    )
+
+
 def ensure_tree_layout(run_dir: Path, cfg: dict, *, dry_run: bool) -> None:
     """Organize findings into tree_layout.json for the map exhibits.
 
@@ -605,6 +671,17 @@ def main(argv: list[str] | None = None) -> int:
             "Include mitigations/remediations (ISVF controls, follow-up "
             "playbook, defensive action) in snapshot and basis PDFs. "
             "Default: off (or render.include_remediation in config)."
+        ),
+    )
+    ap.add_argument(
+        "--sections",
+        type=str,
+        default=None,
+        help=(
+            "Comma list of optional report sections: judgments, disagreements, "
+            "beyond_public, gaps, changes, risk_opportunity (or 'all'). Adds to "
+            "sections.addons in config. Apply at --from-stage synthesize or "
+            "earlier for LLM-written content; render-only rebuilds use fallbacks."
         ),
     )
     ap.add_argument("--chunk-tokens", type=int, default=None)
@@ -701,6 +778,9 @@ def main(argv: list[str] | None = None) -> int:
         cfg.setdefault("render", {})["display_topic"] = args.display_topic
     if args.subject_detail:
         cfg.setdefault("render", {})["subject_detail"] = args.subject_detail
+    if args.sections:
+        sections_cfg = cfg.setdefault("sections", {})
+        sections_cfg["addons"] = resolve_addons(args.sections)
     if args.include_remediation is not None:
         cfg.setdefault("render", {})["include_remediation"] = bool(
             args.include_remediation
@@ -1032,6 +1112,7 @@ def main(argv: list[str] | None = None) -> int:
             report_data["audience"] = str(render_cfg.get("audience"))
         apply_citation_fact_check(report_data, cfg, dry_run=bool(args.dry_run))
         apply_companion_map_analysis(report_data, run_dir, graphics_cfg)
+        apply_themes_and_analysis(report_data, cfg, run_dir, dry_run=bool(args.dry_run))
         report_data = synthesize(
             report_data,
             prompts_dir=REPORTS_ROOT / "prompts",

@@ -637,14 +637,14 @@ def test_pool_gate_reserves_last_slot_for_report_children():
         return "report_child" if order_id.startswith("child") else ""
 
     gate = pool_worker.SlotGate(3, 1, priority_of=priority_of)
-    assert gate.try_acquire("a") and gate.try_acquire("b")
-    assert lookups == []  # no lookup while ordinary slots are free
-    assert not gate.try_acquire("c")
+    assert gate.try_acquire("a", map_run=False) and gate.try_acquire("b", map_run=False)
+    assert lookups == []  # classified callers skip the lookup
+    assert not gate.try_acquire("c", map_run=False)
     assert gate.try_acquire("child-1")
-    assert not gate.try_acquire("child-2")  # full
-    gate.release()
+    assert not gate.try_acquire("child-2", map_run=True)  # full
+    gate.release(map_run=True)
     assert gate.try_acquire("x", "report_child")  # hint from the message skips the lookup
-    assert lookups == ["c", "child-1"]
+    assert lookups == ["child-1"]
 
 
 def test_pool_nacks_ordinary_order_at_reserved_slot():
@@ -661,10 +661,12 @@ def test_pool_nacks_ordinary_order_at_reserved_slot():
             self.nacked = True
 
     gate = pool_worker.SlotGate(2, 1, priority_of=lambda oid: "")
-    assert gate.try_acquire("busy")
+    assert gate.try_acquire("busy", map_run=False)
     msg, paused, ran = Msg(), [], []
     pool_worker.handle_message(msg, run=lambda oid: ran.append(oid) or 0,
-                               claim=lambda oid: pool_worker.OrderClaim("run"), gate=gate, pause=paused.append)
+                               claim=lambda oid: pool_worker.OrderClaim("run"), gate=gate, pause=paused.append,
+                               kind_of=lambda *_args: pool_worker.SCAN_KIND,
+                               maps_waiting=lambda *_args: False)
     assert msg.nacked and not ran and paused
     assert gate.running == 1
 

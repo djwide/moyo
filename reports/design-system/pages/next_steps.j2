@@ -1,10 +1,30 @@
-{% from "components/macros.j2" import section_head, severity_badge %}
+{% from "components/macros.j2" import section_head %}
 {# Expects ``section`` = content.next_steps.snapshot | content.next_steps.basis #}
 <section class="page page--next-steps" id="next-steps">
   {{ section_head(section.title or "Verification Plan", section.takeaway, section.lede) }}
 
+  {% if section.tasks %}
+  <table class="data-table task-table">
+    <thead>
+      <tr><th>Area</th><th>Recommended investigation</th><th class="num">Findings</th><th>Start with</th></tr>
+    </thead>
+    <tbody>
+      {% for task in section.tasks %}
+      <tr>
+        <td class="task-table__area"><strong>{{ task.area }}</strong>{% if task.open %}<span class="muted">{{ task.open }} without full support</span>{% endif %}</td>
+        <td>{{ task.investigation }}</td>
+        <td class="num">{{ task.count }}</td>
+        <td class="mono task-table__ids">{% for c in task.claims[:4] %}<a href="#claim-{{ c.id }}">{{ c.id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% set extra = (section['items'] or [])[(section.tasks or []) | length:] %}
+  {% if not section.tasks or extra %}
   <ol class="next-steps-list">
-    {% for item in section['items'] or [] %}
+    {% for item in (extra if section.tasks else section['items']) or [] %}
     <li class="next-step{% if item.exceptional %} next-step--exceptional{% endif %}">
       <span class="next-step__count">{% if item.count is defined %}{{ item.count | format_int }}{% else %}{{ loop.index }}{% endif %}</span>
       <div class="next-step__text">
@@ -14,20 +34,23 @@
     </li>
     {% endfor %}
   </ol>
+  {% endif %}
 
   {% if section.targets %}
   <h3>{{ section.targets_title or "Findings to source next" }}</h3>
   <table class="data-table targets-table">
+    <colgroup><col style="width: 9%" /><col style="width: 38%" /><col style="width: 12%" /><col style="width: 11%" /><col style="width: 30%" /></colgroup>
     <thead>
-      <tr><th>ID</th><th>Finding</th><th>Models</th><th>Evidence status</th></tr>
+      <tr><th>ID</th><th>Finding</th><th>Evidence</th><th>Agreement</th><th>Specific next step</th></tr>
     </thead>
     <tbody>
       {% for row in section.targets %}
       <tr>
         <td class="mono">{{ row.id }}</td>
         <td>{{ row.claim }}</td>
-        <td>{{ row.models }}</td>
-        <td>{{ row.evidence_status }}</td>
+        <td>{{ row.evidence or row.evidence_status }}</td>
+        <td>{{ row.agreement or row.models }}</td>
+        <td>{{ row.action }}</td>
       </tr>
       {% endfor %}
     </tbody>

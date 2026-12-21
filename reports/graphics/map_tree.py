@@ -383,8 +383,8 @@ def map_exhibits(
             "title": "Knowledge map: themes",
             "caption": (
                 f"The topic and {scope} the findings organize into. Bar length is the number "
-                "of findings; colors split them into what the models know, found by searching, "
-                "and inferred."
+                "of findings; colors split them into findings generated without web search, "
+                "surfaced with web search, and model-generated inferences."
             ),
             "svg": map_overview_svg(tree),
         }

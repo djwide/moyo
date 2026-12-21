@@ -1,0 +1,58 @@
+{% from "components/macros.j2" import section_head, exhibit_by_key %}
+{# Expects ``addon_key``; renders content.addons[addon_key] when requested. #}
+{% set sec = (content.addons or {}).get(addon_key) %}
+{% if sec %}
+<section class="page page--addon page--addon-{{ sec.key }}" id="addon-{{ sec.key | replace('_', '-') }}">
+  {{ section_head(sec.title, None, sec.lede) }}
+
+  {% if sec['items'] %}
+  <ol class="addon-list">
+    {% for item in sec['items'] %}
+    <li class="addon-item">
+      <p class="addon-item__title">{% if item.tag %}<span class="addon-item__tag">{{ item.tag }}</span>{% endif %}{{ item.title }}</p>
+      {% if item.body %}<p class="addon-item__body">{{ item.body }}</p>{% endif %}
+      {% if item.refs %}<p class="addon-item__refs mono">{% for r in item.refs %}<a href="#claim-{{ r }}">{{ r }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% endif %}
+
+  {% if sec.columns %}
+  <div class="contrast-split">
+    {% for col in sec.columns %}
+    <div class="contrast-col{% if loop.index == 2 %} contrast-col--diff{% endif %}">
+      <h3>{{ col.title }}</h3>
+      <ul class="contrast-list">
+        {% for item in col['items'] %}
+        <li>{{ item.point }}{% if item.body %} <span class="addon-item__body">{{ item.body }}</span>{% endif %}{% if item.refs %}<span class="contrast-models">{{ item.refs | join(', ') }}</span>{% endif %}</li>
+        {% else %}
+        <li class="empty">{{ col.empty or "Nothing in this category." }}</li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if sec.key == "changes" and content.drift %}
+  <p class="takeaway">{{ content.drift.takeaway }}</p>
+  {{ exhibit_by_key(content.exhibits, "drift", graphics) }}
+  <div class="contrast-split">
+    <div class="contrast-col">
+      <h3>New this assessment</h3>
+      <ul class="contrast-list">
+        {% for row in content.drift.new_examples %}<li>{{ row.claim }}{% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}</li>{% else %}<li class="empty">Nothing new.</li>{% endfor %}
+      </ul>
+    </div>
+    <div class="contrast-col contrast-col--diff">
+      <h3>No longer stated</h3>
+      <ul class="contrast-list">
+        {% for row in content.drift.dropped_examples %}<li>{{ row.claim }}{% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}</li>{% else %}<li class="empty">Nothing dropped.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if sec.note %}<p class="section-note">{{ sec.note }}</p>{% endif %}
+</section>
+{% endif %}

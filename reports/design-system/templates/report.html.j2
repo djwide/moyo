@@ -24,17 +24,24 @@
   {% set toc_ns = namespace(rows=[
     {"id": "executive-summary", "title": pages.executive_summary.title or "Executive Summary"},
   ]) %}
-  {% if has_maps %}{% set toc_ns.rows = toc_ns.rows + [{"id": "knowledge-map", "title": "Knowledge Map"}] %}{% endif %}
+  {% set addon_keys = content.addon_keys or [] %}
+  {% if 'judgments' in addon_keys %}{% set toc_ns.rows = toc_ns.rows + [{"id": "addon-judgments", "title": content.addons.judgments.title}] %}{% endif %}
+  {% if has_maps or (content.theme_map or {}).rows %}{% set toc_ns.rows = toc_ns.rows + [{"id": "knowledge-map", "title": "Knowledge Map"}] %}{% endif %}
   {% if content.knowledge %}{% set toc_ns.rows = toc_ns.rows + [{"id": "what-ais-know", "title": content.knowledge.title}] %}{% endif %}
   {% set toc_ns.rows = toc_ns.rows + [
     {"id": "exposure-overview", "title": pages.risk_overview.title or "Exposure Overview"},
     {"id": "priority-leads", "title": (pages.brief_findings or {}).title or "Priority Leads"},
+  ] %}
+  {% for key in ['risk_opportunity', 'beyond_public'] if key in addon_keys %}{% set toc_ns.rows = toc_ns.rows + [{"id": "addon-" ~ key | replace('_', '-'), "title": content.addons[key].title}] %}{% endfor %}
+  {% set toc_ns.rows = toc_ns.rows + [
     {"id": "evidence", "title": pages.evidence.title or "Evidence and Source Quality"},
   ] %}
   {% if content.fact_check %}{% set toc_ns.rows = toc_ns.rows + [{"id": "fact-check", "title": content.fact_check.title}] %}{% endif %}
+  {% if 'disagreements' in addon_keys %}{% set toc_ns.rows = toc_ns.rows + [{"id": "addon-disagreements", "title": content.addons.disagreements.title}] %}{% endif %}
   {% if content.disagreement %}{% set toc_ns.rows = toc_ns.rows + [{"id": "disagreement", "title": content.disagreement.title}] %}{% endif %}
+  {% set toc_ns.rows = toc_ns.rows + [{"id": "model-comparison", "title": pages.model_comparison.title or "Cross-Model Comparison"}] %}
+  {% for key in ['changes', 'gaps'] if key in addon_keys %}{% set toc_ns.rows = toc_ns.rows + [{"id": "addon-" ~ key, "title": content.addons[key].title}] %}{% endfor %}
   {% set toc_ns.rows = toc_ns.rows + [
-    {"id": "model-comparison", "title": pages.model_comparison.title or "Cross-Model Comparison"},
     {"id": "next-steps", "title": plan.title or "Verification Plan"},
     {"id": "methodology", "title": (pages.methodology or {}).title or "Methodology and Limitations"},
     {"id": "appendix", "title": pages.appendix.title or "Technical Appendix", "part": true, "children": ns.parts},
@@ -42,14 +49,20 @@
   {% set toc = toc_ns.rows %}
   {% include "pages/cover.j2" %}
   {% include "pages/executive_summary.j2" %}
+  {% with addon_key = "judgments" %}{% include "pages/addon.j2" %}{% endwith %}
   {% include "pages/map_exhibits.j2" %}
   {% include "pages/knowledge.j2" %}
   {% include "pages/risk_overview.j2" %}
   {% include "pages/brief_findings.j2" %}
+  {% with addon_key = "risk_opportunity" %}{% include "pages/addon.j2" %}{% endwith %}
+  {% with addon_key = "beyond_public" %}{% include "pages/addon.j2" %}{% endwith %}
   {% include "pages/evidence.j2" %}
   {% include "pages/fact_check.j2" %}
+  {% with addon_key = "disagreements" %}{% include "pages/addon.j2" %}{% endwith %}
   {% include "pages/disagreement.j2" %}
   {% include "pages/model_comparison.j2" %}
+  {% with addon_key = "changes" %}{% include "pages/addon.j2" %}{% endwith %}
+  {% with addon_key = "gaps" %}{% include "pages/addon.j2" %}{% endwith %}
   {% with section = plan %}
   {% include "pages/next_steps.j2" %}
   {% endwith %}

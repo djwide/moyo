@@ -15,8 +15,8 @@
     {% endfor %}
     <div class="stat-tile stat-tile--consensus">
       <span class="stat-tile__value">{{ k.consensus.consensus or 0 }}</span>
-      <span class="stat-tile__label">Consensus findings</span>
-      <span class="stat-tile__share">stated by half or more of {{ k.models_answering }} models</span>
+      <span class="stat-tile__label">Cross-model agreement</span>
+      <span class="stat-tile__share">returned by half or more of {{ k.models_answering }} models</span>
     </div>
   </div>
 
@@ -24,12 +24,29 @@
   {{ exhibit_by_key(content.exhibits, "agreement_histogram", graphics) }}
 
   {% if k.inferences %}
-  <h3>What the models inferred</h3>
-  <p class="section-note">Inferences are conclusions a model reasoned its way to. They show what an AI can work out about the topic, not what is established. Verify before relying on them.</p>
+  <h3>Model-generated inferences</h3>
+  <p class="section-note">Inferences are conclusions a model reasoned its way to. They show what an AI can work out about the topic, not what is established. Premises the model stated are kept apart from premises reconstructed by a separate analysis call, which are labeled as reconstructed.</p>
   {{ exhibit_by_key(content.exhibits, "inference_chains", graphics) }}
+  <table class="data-table inference-table">
+    <thead>
+      <tr><th>Inference</th><th>Premises stated by the model</th><th>Reconstructed premises</th><th>Evidence gaps</th><th>Counterarguments</th></tr>
+    </thead>
+    <tbody>
+      {% for row in k.inferences[:4] %}
+      {% set rec = row.reconstruction or {} %}
+      <tr>
+        <td class="inference-table__claim">{{ row.claim | truncate(180, True, '…') }}<span class="contrast-models">{{ row.models | join(', ') }}</span></td>
+        <td>{% for p in row.premises or [] %}<p>{{ p }}</p>{% else %}<p class="muted">None stated</p>{% endfor %}</td>
+        <td class="is-reconstructed">{% for p in rec.proposed_premises or [] %}<p>{{ p }}</p>{% else %}<p class="muted">{{ 'None proposed' if row.reconstructed else 'Not run for this report' }}</p>{% endfor %}</td>
+        <td>{% for p in rec.evidence_gaps or [] %}<p>{{ p }}</p>{% endfor %}</td>
+        <td>{% for p in rec.counterarguments or [] %}<p>{{ p }}</p>{% else %}<p class="muted">—</p>{% endfor %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
   {% endif %}
 
-  {% if content.drift %}
+  {% if content.drift and 'changes' not in (content.addon_keys or []) %}
   <h3>{{ content.drift.title }}</h3>
   <p class="takeaway">{{ content.drift.takeaway }}</p>
   {{ exhibit_by_key(content.exhibits, "drift", graphics) }}

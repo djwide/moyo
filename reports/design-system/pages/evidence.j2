@@ -1,61 +1,66 @@
-{% from "components/macros.j2" import section_head, evidence_box, citation_line, severity_badge %}
+{% from "components/macros.j2" import section_head %}
 {% set page = content.pages.evidence %}
 {% set ev = content.evidence_summary or {} %}
+{% set cc = ev.citation %}
 <section class="page page--evidence" id="evidence">
   {{ section_head(page.title or "Evidence and Source Quality", page.takeaway, page.body) }}
 
-  {% if ev.ladder %}
-  <table class="data-table ladder-table">
+  {% if cc %}
+  <h3>Citation checks</h3>
+  <div class="check-summary">
+    <div class="check-summary__lead">
+      <span class="check-summary__value">{{ cc.supported_pct }}%</span>
+      <span class="check-summary__label">of checked citations fully support their claim</span>
+      <span class="check-summary__sub">{{ cc.checked }} checks performed{% if cc.claims %} on {{ cc.claims }} findings{% endif %}</span>
+    </div>
+    <table class="data-table check-table">
+      <colgroup><col style="width: 48%" /><col style="width: 14%" /><col style="width: 38%" /></colgroup>
+      <thead><tr><th>Result</th><th class="num">Checks</th><th class="check-table__bar-head">Share</th></tr></thead>
+      <tbody>
+        {% for row in cc.rows if row.count or row.key in ('supported', 'partial', 'unsupported') %}
+        <tr class="check-table__row--{{ row.key }}">
+          <td><span class="fact-badge fact-badge--{{ row.key }}">{{ row.label | replace(' (not judged)', '') }}</span></td>
+          <td class="num">{{ row.count }}</td>
+          <td class="check-table__bar"><span class="ladder-bar"><span class="ladder-bar__fill ladder-bar__fill--{{ row.key }}" style="width: {{ row.pct }}%"></span></span><span class="ladder-bar__pct">{{ row.pct }}%</span></td>
+        </tr>
+        {% endfor %}
+        <tr class="check-table__human">
+          <td>Confirmed by a human reviewer</td>
+          <td class="num">{{ cc.human_confirmed }}</td>
+          <td class="muted">{% if cc.human_confirmed %}Human verdicts override automated ones{% else %}Review checks in MoyoMap to confirm{% endif %}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="scope-note">{{ cc.scope_note }}{% if content.fact_check %} Details of each failed and confirmed check follow in the Citation Fact-Check section.{% endif %}</p>
+  {% endif %}
+
+  {% if ev.levels %}
+  <h3>Evidence across all findings</h3>
+  <table class="data-table ladder-table evidence-levels">
+    <colgroup><col style="width: 15%" /><col style="width: 37%" /><col style="width: 11%" /><col style="width: 11%" /><col style="width: 26%" /></colgroup>
     <thead>
-      <tr><th>Evidence status</th><th class="num">Findings</th><th class="ladder-table__bar-head">Share of all findings</th></tr>
+      <tr><th>Evidence</th><th>Meaning</th><th class="num">Findings</th><th class="num">High sig.</th><th class="ladder-table__bar-head">Share</th></tr>
     </thead>
     <tbody>
-      {% for step in ev.ladder %}
-      <tr{% if step.label == 'Contested' and step.count %} class="is-exceptional"{% endif %}>
-        <td>{{ step.label }}</td>
-        <td class="num">{{ step.count | format_int }}</td>
+      {% for level in ev.levels %}
+      <tr>
+        <td><strong>{{ level.label }}</strong></td>
+        <td class="evidence-levels__def">{{ level.definition }}</td>
+        <td class="num">{{ level.count | format_int }}</td>
+        <td class="num">{{ level.high }}</td>
         <td class="ladder-table__bar">
-          <span class="ladder-bar"><span class="ladder-bar__fill" style="width: {{ step.pct }}%"></span></span>
-          <span class="ladder-bar__pct">{{ step.pct }}%</span>
+          <span class="ladder-bar"><span class="ladder-bar__fill ladder-bar__fill--{{ level.label | lower }}" style="width: {{ level.pct }}%"></span></span>
+          <span class="ladder-bar__pct">{{ level.pct }}%</span>
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+  <p class="section-note">{{ ev.source_cited }} findings ({{ ev.source_cited_pct }}%) name a source URL. Naming a source is not support: a finding stays Unchecked until its source is opened and judged.</p>
   {% endif %}
 
   {% if ev.sources %}
-  <h3>Most-cited sources</h3>
-  <p class="section-note">{{ ev.source_count }} sources with a URL, from {{ ev.domain_count }} domains. Full list in the appendix.</p>
-  <table class="data-table source-summary">
-    <thead>
-      <tr><th>Ref</th><th>Source</th><th class="num">Findings</th></tr>
-    </thead>
-    <tbody>
-      {% for s in ev.sources %}
-      <tr>
-        <td class="mono">{{ s.ref }}</td>
-        <td>{{ s.label }}{% if s.domain and s.domain != s.label %}<span class="source-summary__domain">{{ s.domain }}</span>{% endif %}</td>
-        <td class="num">{{ s.cited_by | format_int }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
-
-  {% if content.evidence_findings %}
-  <h3 class="exhibits-title">In the models' words</h3>
-  {% for f in content.evidence_findings %}
-  <article class="exhibit">
-    <div class="exhibit__head">
-      <span class="mono">{{ f.present_id or f.cluster_id or f.claim_id }}</span>
-      {{ severity_badge(f.evidence_status or 'Single-model lead') }}
-      {{ severity_badge(f.significance or 'Low') }}
-    </div>
-    <p class="exhibit__claim">{{ f.claim | link_cites }}</p>
-    {{ evidence_box(f.raw_excerpt, f.raw_start_line, f.raw_end_line, f.source_cite or f.source_model) }}
-    {{ citation_line(f.citations_display) }}
-  </article>
-  {% endfor %}
+  <p class="source-line"><strong>Most-cited sources.</strong> {% for s in ev.sources[:4] %}<span class="mono">{{ s.ref }}</span> {{ s.domain or s.label }} ({{ s.cited_by }}){% if not loop.last %} · {% endif %}{% endfor %}. {{ ev.source_count }} sources with a URL from {{ ev.domain_count }} domains; full list and transcript excerpts in the appendix.</p>
   {% endif %}
 </section>

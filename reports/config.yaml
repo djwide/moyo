@@ -94,6 +94,22 @@ map_exhibits:
   enabled: true
   organize: true
 
+# Analyst synthesis in the synthesize stage (synthesize LLM): what the findings
+# mean, per-lead implications / gaps / verification action, theme questions,
+# reconstructed inference premises, and the add-on sections below. Falls back
+# to deterministic copy on dry runs or without a key. refresh: re-run even when
+# report_data.json already holds an LLM analysis.
+analysis:
+  enabled: true
+  refresh: false
+
+# Optional report sections, chosen per customer instead of making every report
+# longer. Keys: judgments, disagreements, beyond_public, gaps, changes,
+# risk_opportunity (or "all"). Also --sections on the CLI and addonSections on
+# an order (admin panel / purchased add-ons).
+sections:
+  addons: []
+
 # drift.baseline: path to an earlier report_data.json for the same topic.
 drift:
   baseline: null
@@ -134,6 +150,8 @@ render:
   # unset to infer from a storefront wrap in exploration.md.
   # audience: organization
   show_request_full_report: false  # one-pager omits CTA; email may still CTA
+  # Link for Knowledge Map theme rows when no companion map matches the theme.
+  moyomap_url: null
   page_size: A4
   design_system: design-system
   executive_prompt: prompts/executive_summary.md

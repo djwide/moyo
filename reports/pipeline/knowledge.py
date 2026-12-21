@@ -25,15 +25,15 @@ from typing import Any, Iterable
 
 KNOWLEDGE_MODES = ("recalled", "retrieved", "inferred")
 MODE_LABELS = {
-    "recalled": "Known (recalled)",
-    "retrieved": "Found (web search)",
-    "inferred": "Inferred",
+    "recalled": "Generated without web search",
+    "retrieved": "Surfaced with web search",
+    "inferred": "Model-generated inference",
 }
 MODE_RANK = {mode: rank for rank, mode in enumerate(KNOWLEDGE_MODES)}
 
 CONSENSUS_TIERS = ("consensus", "shared", "single")
 CONSENSUS_LABELS = {
-    "consensus": "Consensus (half or more of the models)",
+    "consensus": "Cross-model agreement (half or more of the models)",
     "shared": "Shared (two or more models)",
     "single": "Single model",
 }
@@ -289,13 +289,16 @@ def knowledge_takeaway(profile: dict[str, Any]) -> str:
     found = int(modes.get("retrieved") or 0)
     inferred = int(modes.get("inferred") or 0)
     consensus = int((profile.get("consensus") or {}).get("consensus") or 0)
-    parts = [f"{known} of {total} findings are known to the models from memory"]
+    parts = [f"{known} of {total} findings were generated without web search"]
     if found:
-        parts.append(f"{found} surfaced only through web search")
+        parts.append(f"{found} surfaced only with web search")
     if inferred:
-        parts.append(f"{inferred} are inferences the models drew themselves")
+        parts.append(f"{inferred} are model-generated inferences")
     sentence = ", ".join(parts[:-1]) + (" and " if len(parts) > 1 else "") + parts[-1]
     sentence = sentence[0].upper() + sentence[1:] + "."
     if consensus:
-        sentence += f" {consensus} finding{'s' if consensus != 1 else ''} reached cross-model consensus."
+        sentence += (
+            f" {consensus} finding{'s' if consensus != 1 else ''} reached cross-model agreement,"
+            " which shows the claim is widely repeated, not that it is accurate."
+        )
     return sentence

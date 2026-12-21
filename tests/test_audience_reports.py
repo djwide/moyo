@@ -155,7 +155,11 @@ def test_opposition_closes_on_verification_plan():
     assert doc["next_steps"]["snapshot"]["title"] == "Verification Plan"
     plan_text = " ".join(item["body"] for item in doc["next_steps"]["snapshot"]["items"])
     assert "damaging" not in plan_text.lower()
-    assert doc["next_steps"]["snapshot"]["items"][0]["count"] == 0
+    # One investigation task covers the single high-significance finding; with no
+    # source cited, its specific step says to locate a primary record.
+    plan = doc["next_steps"]["snapshot"]
+    assert plan["items"][0]["count"] == 1
+    assert plan["targets"][0]["action"].startswith("No source cited.")
     assert doc["meta"]["priority_label"] == "Damaging"
     assert doc["meta"]["kicker"] == "Opposition research"
 

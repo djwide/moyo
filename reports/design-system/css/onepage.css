@@ -243,3 +243,18 @@ body {
 }
 
 a { color: inherit; text-decoration: none; pointer-events: none; }
+
+
+/* Three dimensions + citation-check strip */
+.chip--ev { color: var(--moyo-muted); }
+.chip--ev-supported { color: #1e8449; }
+.chip--ev-partial { color: #8a5a08; }
+.chip--ev-unsupported { color: #c0392b; }
+.snap-checks {
+  font-family: var(--font-sans);
+  font-size: 8pt;
+  line-height: 1.4;
+  margin: 0 0 3mm;
+  padding: 2mm 3mm;
+  background: var(--moyo-cream);
+}

@@ -37,7 +37,11 @@
     {% endfor %}
   </dl>
   {% endif %}
+  {% if content.citation_summary %}
+  <p class="scope-note">{{ content.citation_summary.scope_note }}</p>
+  {% endif %}
   {% if content.meta.models_tested %}
   <p class="models-line">{{ content.meta.models_tested | join(' · ') }}</p>
   {% endif %}
+  <p class="dimension-key"><strong>Reading the findings.</strong> <em>Significance</em> is how much a claim matters if true. <em>Evidence</em> is what opened sources establish (Supported, Partial, Unsupported, Unchecked). <em>Agreement</em> is how many models returned it; it shows repetition, not accuracy.</p>
 </section>

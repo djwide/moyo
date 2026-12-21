@@ -38,9 +38,9 @@ MODE_COLORS = {
     "inferred": "#C9822B",
 }
 MODE_LEGEND = {
-    "recalled": "Known (recalled from memory)",
-    "retrieved": "Found (web search)",
-    "inferred": "Inferred",
+    "recalled": "Generated without web search",
+    "retrieved": "Surfaced with web search",
+    "inferred": "Model-generated inference",
 }
 MODES = ("recalled", "retrieved", "inferred")
 
@@ -204,7 +204,7 @@ def agreement_histogram_svg(profile: Mapping[str, Any] | None, *, width: int = 6
         x0 = left + slot * (consensus_min - 1)
         parts.append(f'<line x1="{x0:.1f}" y1="{top - 6}" x2="{x0:.1f}" y2="{top + plot_h}" '
                      f'stroke="{INK}" stroke-width="1" stroke-dasharray="3 3"/>')
-        parts.append(_text(x0 + 6, top + 4, "consensus →", size=SMALL_SIZE, fill=INK))
+        parts.append(_text(x0 + 6, top + 4, "cross-model agreement →", size=SMALL_SIZE, fill=INK))
     return svg_root(width, height, "".join(parts))
 
 
@@ -247,7 +247,16 @@ def inference_chains_svg(
     parts: list[str] = []
     y = 8.0
     for row in rows:
-        premises = [str(p) for p in (row.get("premises") or [])][:3] or ["(premises not stated)"]
+        # Stated premises (solid) come first; reconstructed ones (dashed) are a
+        # separate analysis call's proposal and are labeled as such.
+        stated = [(str(p), False) for p in (row.get("premises") or [])][:3]
+        rebuilt = [
+            (f"Reconstructed: {p}", True)
+            for p in ((row.get("reconstruction") or {}).get("proposed_premises") or [])
+        ][: max(0, 3 - len(stated))]
+        boxes = stated + rebuilt or [("No premises stated by the model", True)]
+        premises = [text for text, _ in boxes]
+        dashed = [flag for _, flag in boxes]
         prem_lines = [_wrap(p, int(left_w / 6.4) - 2, 2) for p in premises]
         concl = _wrap(str(row.get("claim") or ""), int(right_w / 6.6) - 2, 4)
         prem_h = sum(len(lines) * 14 + 12 for lines in prem_lines) + 4 * (len(prem_lines) - 1)
@@ -255,12 +264,16 @@ def inference_chains_svg(
         row_h = max(prem_h, concl_h)
         py = y + (row_h - prem_h) / 2
         mids = []
-        for lines in prem_lines:
+        for lines, is_dashed in zip(prem_lines, dashed):
             h = len(lines) * 14 + 12
+            stroke = (f'stroke="{MUTED}" stroke-width="1" stroke-dasharray="4 3"' if is_dashed
+                      else f'stroke="{RULE}" stroke-width="1"')
+            fill = WHITE if is_dashed else CREAM
             parts.append(f'<rect x="0" y="{py:.1f}" width="{left_w:.1f}" height="{h:.1f}" rx="4" '
-                         f'fill="{CREAM}" stroke="{RULE}" stroke-width="1"/>')
+                         f'fill="{fill}" {stroke}/>')
             for li, line in enumerate(lines):
-                parts.append(_text(10, py + 17 + li * 14, line, size=SMALL_SIZE))
+                parts.append(_text(10, py + 17 + li * 14, line, size=SMALL_SIZE,
+                                   fill=MUTED if is_dashed else INK))
             mids.append(py + h / 2)
             py += h + 4
         cy = y + row_h / 2

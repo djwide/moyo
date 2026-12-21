@@ -64,6 +64,62 @@ claim inventory tags each finding Known / Found / Inferred and its citation
 result. New figures live under `assets/` (`assets/map/` for map exhibits) and
 survive `--keep-graphics` rebuilds.
 
+## Three dimensions, analysis, and add-on sections
+
+Every finding carries three independent dimensions (`pipeline/dimensions.py`),
+used across the PDFs and exports:
+
+- **Significance** (High / Medium / Low): how much it matters if true.
+- **Evidence** (Supported / Partial / Unsupported / Unchecked): what opened
+  sources establish, from the citation check. A human verdict from MoyoMap
+  (`checked_by: human`) overrides the automated one. A URL alone is Unchecked.
+- **Agreement** ("2 of 4"): how many models returned it. Not accuracy.
+
+The synthesize stage then runs two optional LLM calls (`pipeline/analysis.py`,
+`analysis.enabled` in config): an analyst synthesis (what the findings mean for
+the client; per-lead implications, missing evidence, and verification action;
+open questions per theme; add-on content) and an inference reconstruction
+(proposed premises, evidence gaps, counterarguments, always labeled apart from
+the premises the model stated). Dry runs and keyless builds use deterministic
+fallbacks, so every section renders.
+
+Themes (`pipeline/themes.py`): when the MoyoMap layout has one theme, or one
+theme holds most findings, findings are regrouped into themes and subthemes
+(`prompts/organize_themes.md`, else investigation areas). The Knowledge Map
+shows a theme table with counts on the three dimensions, open questions, and a
+link to the matching companion map or `render.moyomap_url`.
+
+Optional sections, chosen per customer (`sections.addons` in config,
+`--sections` on the CLI, `addonSections` on an order):
+
+| key | section | length |
+| --- | --- | --- |
+| `judgments` | Key Analytical Judgments | 1 page |
+| `disagreements` | Material Disagreements | ½–1 page |
+| `beyond_public` | Exposure Beyond Public Information | 1 page |
+| `gaps` | Information Gaps | ½ page |
+| `changes` | Changes Since Previous Assessment | 1 page |
+| `risk_opportunity` | Risk and Opportunity Assessment | 1 page |
+
+```bash
+python reports/build_report.py --run-id <id> --from-stage synthesize --sections judgments,gaps
+```
+
+Run from `synthesize` (or earlier) for LLM-written add-on content; a render-only
+rebuild uses the fallbacks. `--sections` replaces the configured list; with
+neither, a rebuild keeps the sections the last build used.
+
+Structured client exports land in `output/` next to the PDFs
+(`pipeline/exports.py`): `findings.csv` (every finding with the three
+dimensions, theme, area, and verification action), `verification-tasks.json`
+(investigation tasks by area, keyed by claim and MoyoMap node id, for flagging
+in MoyoMap), `themes.json`, and `citation-checks.csv`.
+
+Cross-model comparison graphics: rows in `report_data["model_compare_exhibits"]`
+(`{key, title, caption, asset}`) are numbered as exhibits and render in the
+reserved slot on the Cross-Model Comparison page (inline SVG when
+`graphics[key]` is set, else the asset file).
+
 ## Per-run package
 
 ```text

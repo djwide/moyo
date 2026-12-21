@@ -1,11 +1,56 @@
 {% from "components/macros.j2" import section_head, exhibit_figure %}
 {% set maps = (content.exhibits or []) | selectattr("group", "equalto", "map") | list %}
-{% if maps %}
+{% set tm = content.theme_map or {} %}
+{% if maps or tm.rows %}
 <section class="page page--map-exhibits" id="knowledge-map">
   {{ section_head("Knowledge Map",
-     "The findings organized the way MoyoMap shows them: topic, themes, then the claims under each theme.",
-     "Each exhibit is a static view of the map. Open the interactive map to expand every claim, read citations, and run follow-up investigations.") }}
-  {% for ex in maps %}
+     "The findings organized into themes: how much each holds, how well it is supported, and what remains open.",
+     "Each theme row counts its findings on the three dimensions and names the questions the evidence does not yet answer. Open the linked map to expand every claim, read citations, and run follow-up investigations.") }}
+  {% for ex in maps if ex.key == "map_overview" %}
+    {{ exhibit_figure(ex, graphics) }}
+  {% endfor %}
+
+  {% if tm.rows %}
+  <table class="data-table theme-table">
+    <colgroup>
+      <col class="col-theme" /><col class="col-num" /><col class="col-num" /><col class="col-evidence" /><col class="col-questions" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th>Theme</th>
+        <th class="num">Findings</th>
+        <th class="num">High sig.</th>
+        <th>Evidence (S / P / U / ?)</th>
+        <th>Key unresolved questions</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in tm.rows %}
+      <tr>
+        <td class="theme-table__title">
+          <strong>{{ row.title }}</strong>
+          {% if row.subthemes %}<span class="theme-table__subs">{{ row.subthemes | join(' · ') }}</span>{% endif %}
+          {% if row.href %}<a class="theme-table__link" href="{{ row.href }}">{{ row.link_kind }} →</a>{% endif %}
+        </td>
+        <td class="num">{{ row.findings }}</td>
+        <td class="num">{{ row.high }}</td>
+        <td class="theme-table__evidence">
+          <span class="ev-stack" title="Supported / Partial / Unsupported / Unchecked">
+            {% for key, n in row.evidence.items() %}{% if n %}<span class="ev-seg ev-seg--{{ key | lower }}" style="flex: {{ n }}"></span>{% endif %}{% endfor %}
+          </span>
+          <span class="mono">{{ row.evidence.Supported }} / {{ row.evidence.Partial }} / {{ row.evidence.Unsupported }} / {{ row.evidence.Unchecked }}</span>
+        </td>
+        <td class="theme-table__questions">
+          {% for q in row.questions %}<p>{{ q }}</p>{% else %}<p class="muted">No open high-significance question.</p>{% endfor %}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="section-note">Evidence counts: S Supported · P Partial · U Unsupported · ? Unchecked (no source opened and judged). {% if tm.source == "llm" %}Themes were organized by an analysis model from the claim text.{% elif tm.source == "rules" %}Themes follow investigation areas assigned from each claim's text.{% endif %}</p>
+  {% endif %}
+
+  {% for ex in maps if ex.key != "map_overview" %}
     {{ exhibit_figure(ex, graphics) }}
   {% endfor %}
 </section>

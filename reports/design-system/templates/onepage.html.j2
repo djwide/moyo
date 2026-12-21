@@ -50,21 +50,25 @@
     </div>
     {% endif %}
 
+    {% if sheet.check_line %}
+    <p class="snap-checks"><strong>Citation checks.</strong> {{ sheet.check_line }}</p>
+    {% endif %}
+
     <div class="snap-split">
       <section class="snap-split__col">
-        <h2>Priority findings with source support</h2>
+        <h2>Priority findings</h2>
         <ul class="finding-rows">
           {% for f in sheet.priority or [] %}
           <li>
             <p class="chips">
-              <span class="chip">{{ f.evidence }}</span>
-              <span class="chip chip--sig">{{ f.significance }}</span>
-              <span class="chip chip--models">{{ f.models_label }}</span>
+              <span class="chip chip--sig">{{ f.significance }} significance</span>
+              <span class="chip chip--ev chip--ev-{{ f.evidence | lower }}">Evidence: {{ f.evidence }}</span>
+              <span class="chip chip--models">{{ f.agreement }} models</span>
             </p>
             <p class="row-claim">{{ f.claim }}</p>
           </li>
           {% else %}
-          <li class="empty">No source-linked findings meet the significance threshold.</li>
+          <li class="empty">No high-significance finding has a checked or cited source yet.</li>
           {% endfor %}
         </ul>
       </section>
@@ -74,9 +78,9 @@
           {% for f in sheet.queue or [] %}
           <li>
             <p class="chips">
-              <span class="chip">{{ f.evidence }}</span>
-              <span class="chip chip--sig">{{ f.significance }}</span>
-              <span class="chip chip--models">{{ f.models_label }}</span>
+              <span class="chip chip--sig">{{ f.significance }} significance</span>
+              <span class="chip chip--ev chip--ev-{{ f.evidence | lower }}">Evidence: {{ f.evidence }}</span>
+              <span class="chip chip--models">{{ f.agreement }} models</span>
             </p>
             <p class="row-claim">{{ f.claim }}</p>
           </li>
@@ -91,6 +95,7 @@
       <div class="snap-foot__col">
         <h2>Evidence profile</h2>
         <p>{{ sheet.profile }}</p>
+        {% if sheet.dimension_note %}<p class="foot-models">{{ sheet.dimension_note }}</p>{% endif %}
       </div>
       <div class="snap-foot__col">
         <h2>Coverage</h2>

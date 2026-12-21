@@ -728,6 +728,21 @@ def test_full_build_argv_renders_one_pager_for_raw(tmp_path: Path):
     assert "--no-upload" in argv
 
 
+def test_order_addon_sections_reach_build_argv(tmp_path: Path):
+    spec = cw.parse_order(
+        "ord_addons",
+        {"prompts": ["Enron"], "product": "snapshot", "addonSections": "key_judgments, gaps, bogus"},
+    )
+    assert spec.addon_sections == ["judgments", "gaps"]
+    argv = cw.full_build_argv(
+        spec,
+        exploration=tmp_path / "exploration.md",
+        run_id="ord_addons__01_enron",
+        cfg_path=tmp_path / "cfg.yaml",
+    )
+    assert argv[argv.index("--sections") + 1] == "judgments,gaps"
+
+
 def test_moyomap_map_pipeline_skips_exposure_data_validation():
     spec = cw.OrderSpec(
         order_id="ord_map",

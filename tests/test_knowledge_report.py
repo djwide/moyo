@@ -206,7 +206,7 @@ def test_build_knowledge_profile_counts_and_annotates():
     assert profile["inferences"][0]["claim_id"] == "C3"
     gpt = next(r for r in profile["by_model"] if r["model"] == "GPT")
     assert gpt["recalled"] == 1 and gpt["retrieved"] == 1
-    assert "1 of 3 findings are known" in knowledge_takeaway(profile)
+    assert "1 of 3 findings were generated without web search" in knowledge_takeaway(profile)
 
 
 # --------------------------------------------------------------------------

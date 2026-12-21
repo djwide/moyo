@@ -1,48 +1,51 @@
-{% from "components/macros.j2" import section_head, svg_asset %}
+{% from "components/macros.j2" import section_head, svg_asset, exhibit_figure %}
 {% set page = content.pages.model_comparison %}
-{% set contrast = content.model_contrast or {} %}
+{% set mc = content.model_compare or {} %}
 <section class="page page--model-comparison" id="model-comparison">
-  {{ section_head(page.title or "Cross-Model Comparison", page.takeaway, page.body or contrast.lede) }}
+  {{ section_head(page.title or "Cross-Model Comparison", page.takeaway, "Substantive differences between the models, not which produced the most claims.") }}
+
+  {% if mc.questions %}
+  <dl class="qa-list">
+    {% for qa in mc.questions %}
+    <div class="qa-list__item"><dt>{{ qa.q }}</dt><dd>{{ qa.a | link_cites }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+
+  {% if mc.table %}
+  <table class="data-table compare-table">
+    <thead>
+      <tr>
+        <th>Model</th>
+        <th class="num">High sig.</th>
+        <th class="num">Only this model</th>
+        <th class="num">Failed citations</th>
+        <th class="num">Unsourced, only this model</th>
+        <th>Strongest risk area</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in mc.table %}
+      <tr>
+        <td>{{ row.model }}</td>
+        <td class="num">{{ row.high }}</td>
+        <td class="num">{{ row.unique_high }}</td>
+        <td class="num">{% if row.judged_citations %}{{ row.wrong_citations }} of {{ row.judged_citations }}{% else %}<span class="muted">none checked</span>{% endif %}</td>
+        <td class="num">{{ row.no_source_single }}</td>
+        <td>{{ row.top_area }}{% if row.top_area_n %} <span class="muted">({{ row.top_area_n }})</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="section-note">"Only this model": high-significance findings no other model returned. "Failed citations": cited sources judged not to support the claim, contradicting it, or dead, out of those judged.</p>
+  {% endif %}
+
+  {# Reserved slot: content and model-comparison graphics (future graphics API).
+     Any exhibit with group "model_compare" renders here; nothing shows until then. #}
+  {% for ex in (content.exhibits or []) if ex.group == "model_compare" %}
+    {{ exhibit_figure(ex, graphics) }}
+  {% endfor %}
 
   {{ svg_asset(content.assets.model_heatmap, graphics.get('model_heatmap'), 'wide') }}
   {% if page.chart_caption %}<p class="chart-caption">{{ page.chart_caption }}</p>{% endif %}
-
-  {% set common = contrast.commonality_prose or [] %}
-  {% set diffs = contrast.differences_prose or [] %}
-  <div class="contrast-split">
-    <div class="contrast-col">
-      <h3>Where the models agree</h3>
-      <ul class="contrast-list">
-        {% if common %}
-          {% for line in common[:4] %}<li>{{ line | link_cites }}</li>{% endfor %}
-        {% elif contrast.commonality %}
-          {% for row in contrast.commonality[:4] %}
-          <li>
-            {{ row.claim | link_cites }}
-            {% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}
-          </li>
-          {% endfor %}
-        {% else %}
-          <li class="empty">No finding was stated by more than one model.</li>
-        {% endif %}
-      </ul>
-    </div>
-    <div class="contrast-col contrast-col--diff">
-      <h3>Where they differ</h3>
-      <ul class="contrast-list">
-        {% if diffs %}
-          {% for line in diffs[:4] %}<li>{{ line | link_cites }}</li>{% endfor %}
-        {% elif contrast.differences %}
-          {% for row in contrast.differences[:4] %}
-          <li>
-            {{ row.claim | link_cites }}
-            {% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }} · {{ row.evidence_status or row.kind }}</span>{% endif %}
-          </li>
-          {% endfor %}
-        {% else %}
-          <li class="empty">No single-model or contested leads in this run.</li>
-        {% endif %}
-      </ul>
-    </div>
-  </div>
 </section>

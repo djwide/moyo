@@ -25,13 +25,16 @@ An exception before that — bad payload, or a crash that escaped
 ``run_order`` — is nacked so Pub/Sub can redeliver it. Give the
 subscription a dead-letter topic so a poison message does not retry forever.
 
-Up to ``MOYO_POOL_MAX_MESSAGES`` orders (default 4) run at once. The last
-``MOYO_POOL_CHILD_RESERVED_SLOTS`` (default 1) of those slots only take orders
-with ``poolPriority == "report_child"``: map expansions started by a report
+Up to ``MOYO_POOL_MAX_MESSAGES`` orders (default 4) run at once. MoyoMap
+map-pipeline runs take any free slot. Moyo Scan orders wait while a map run
+is queued, and they never occupy more than ``MOYO_POOL_SCAN_MAX_SLOTS``
+(default 3) slots. The last ``MOYO_POOL_CHILD_RESERVED_SLOTS`` (default 1)
+of those slots stay available for map work, including orders with
+``poolPriority == "report_child"``: map expansions started by a report
 build that is waiting on them. Without the reservation, a few reports each
 waiting on their own companion-map expansions could fill every slot. Pub/Sub
-has no priority order, so an ordinary order that reaches a reserved slot is
-nacked after a short pause and redelivered later. ``run_order``
+has no priority order, so a scan that cannot start is nacked after a short
+pause and redelivered later. ``run_order``
 keeps per-order files, process-wide clients, and BYOK keys in ``os.environ``,
 so each claimed order runs in its own child process (``cloud_worker.py`` with
 ``ORDER_ID`` and ``MOYO_ORDER_ALREADY_CLAIMED=1``). A structured scan queues one
@@ -57,7 +60,14 @@ REPO_ROOT = Path(__file__).resolve().parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from cloud_worker import OrderClaim, claim_queued_order, ensure_env_loaded, run_order
+from cloud_worker import (
+    REBUILD_MODES,
+    OrderClaim,
+    claim_queued_order,
+    ensure_env_loaded,
+    normalize_generation_mode,
+    run_order,
+)
 
 logger = logging.getLogger("moyo.pool_worker")
 
@@ -67,20 +77,28 @@ DEFAULT_MAX_LEASE_SECONDS = 3 * 60 * 60
 # 4 CPU / 8 GiB instance; scans mostly wait on provider HTTP calls.
 DEFAULT_MAX_MESSAGES = 4
 DEFAULT_CHILD_RESERVED_SLOTS = 1
+DEFAULT_SCAN_MAX_SLOTS = 3
 DEFAULT_RESERVED_BACKOFF_SECONDS = 20.0
 REPORT_CHILD_PRIORITY = "report_child"
+MAP_KIND = "map"
+SCAN_KIND = "scan"
+QUEUED_MAP_SCAN_LIMIT = 50
 
 
-def order_pool_priority(order_id: str) -> str:
-    """``poolPriority`` on the order document (empty when unknown)."""
+def _order_data(order_id: str) -> dict[str, Any]:
     try:
         from cloud_worker import _load_order_data
 
         data, _ref = _load_order_data(order_id)
     except Exception as exc:
-        logger.warning("could not read poolPriority for %s: %s", order_id, exc)
-        return ""
-    return str((data or {}).get("poolPriority") or "").strip()
+        logger.warning("could not read order %s: %s", order_id, exc)
+        return {}
+    return data or {}
+
+
+def order_pool_priority(order_id: str) -> str:
+    """``poolPriority`` on the order document (empty when unknown)."""
+    return str(_order_data(order_id).get("poolPriority") or "").strip()
 
 
 def priority_from_payload(data: bytes) -> str:
@@ -93,42 +111,124 @@ def priority_from_payload(data: bytes) -> str:
     return ""
 
 
+def order_is_map_run(data: dict[str, Any] | None, priority_hint: str = "") -> bool:
+    """True for interactive MoyoMap pipeline work, including report children."""
+    if (priority_hint or "").strip() == REPORT_CHILD_PRIORITY:
+        return True
+    row = data or {}
+    if str(row.get("poolPriority") or "").strip() == REPORT_CHILD_PRIORITY:
+        return True
+    mode = normalize_generation_mode(row.get("generationMode") or row.get("generation_mode"))
+    if mode in {"moyomap_extract", "moyomap_organize"}:
+        return True
+    if mode in {"moyomap_report", "exposure_preview"}:
+        return False
+    if mode in REBUILD_MODES:
+        return False
+    return str(row.get("source") or "").strip() == "moyomap"
+
+
+def order_kind(order_id: str, priority_hint: str = "") -> str:
+    """``map`` for MoyoMap runs, otherwise ``scan``."""
+    if (priority_hint or "").strip() == REPORT_CHILD_PRIORITY:
+        return MAP_KIND
+    return MAP_KIND if order_is_map_run(_order_data(order_id), priority_hint) else SCAN_KIND
+
+
+def queued_map_waiting(exclude_order_id: str = "") -> bool:
+    """True when another queued MoyoMap map-pipeline order is waiting."""
+    try:
+        from cloud_worker import (
+            _init_firebase_app,
+            _orders_collection_candidates,
+            _skip_firebase,
+        )
+
+        if _skip_firebase():
+            return False
+        from firebase_admin import firestore
+
+        _init_firebase_app()
+        db = firestore.client()
+        seen: set[str] = set()
+        for collection in _orders_collection_candidates():
+            try:
+                snapshots = (
+                    db.collection(collection)
+                    .where("reportStatus", "==", "queued")
+                    .limit(QUEUED_MAP_SCAN_LIMIT)
+                    .stream()
+                )
+            except Exception as exc:
+                logger.warning("queued map lookup failed for %s: %s", collection, exc)
+                continue
+            for snap in snapshots:
+                if snap.id in seen or snap.id == exclude_order_id:
+                    continue
+                seen.add(snap.id)
+                if order_is_map_run(snap.to_dict() or {}):
+                    return True
+        return False
+    except Exception as exc:
+        logger.warning("queued map lookup failed: %s", exc)
+        return False
+
+
 class SlotGate:
-    """Counts running orders and keeps the reserved slots for report children."""
+    """Counts running orders and keeps map work ahead of scans."""
 
     def __init__(
         self,
         max_slots: int,
         reserved: int,
         *,
+        scan_max: int = DEFAULT_SCAN_MAX_SLOTS,
         priority_of: Callable[[str], str] = order_pool_priority,
     ):
         self.max_slots = max(1, max_slots)
         self.reserved = max(0, min(reserved, self.max_slots - 1))
+        self.scan_max = max(0, min(scan_max, self.max_slots - self.reserved))
         self.priority_of = priority_of
         self.running = 0
+        self.running_scans = 0
         self._lock = threading.Lock()
 
-    def try_acquire(self, order_id: str, priority_hint: str = "") -> bool:
+    def _is_map_run(self, order_id: str, priority_hint: str, map_run: bool | None) -> bool:
+        if map_run is not None:
+            return map_run
+        if (priority_hint or "").strip() == REPORT_CHILD_PRIORITY:
+            return True
+        if self.priority_of is order_pool_priority:
+            return order_kind(order_id, priority_hint) == MAP_KIND
+        priority = priority_hint or self.priority_of(order_id)
+        return priority == REPORT_CHILD_PRIORITY
+
+    def try_acquire(
+        self,
+        order_id: str,
+        priority_hint: str = "",
+        map_run: bool | None = None,
+    ) -> bool:
+        is_map = self._is_map_run(order_id, priority_hint, map_run)
         with self._lock:
-            if self.running < self.max_slots - self.reserved:
-                self.running += 1
-                return True
             if self.running >= self.max_slots:
                 return False
-        # Only the reserved slots are left: look the priority up outside the lock.
-        priority = priority_hint or self.priority_of(order_id)
-        if priority != REPORT_CHILD_PRIORITY:
-            return False
-        with self._lock:
-            if self.running < self.max_slots:
+            if is_map:
                 self.running += 1
                 return True
-            return False
+            if self.running_scans >= self.scan_max:
+                return False
+            if self.running >= self.max_slots - self.reserved:
+                return False
+            self.running += 1
+            self.running_scans += 1
+            return True
 
-    def release(self) -> None:
+    def release(self, map_run: bool = False) -> None:
         with self._lock:
             self.running = max(0, self.running - 1)
+            if not map_run:
+                self.running_scans = max(0, self.running_scans - 1)
 
 
 _DEFAULT_GATE: SlotGate | None = None
@@ -137,7 +237,11 @@ _DEFAULT_GATE: SlotGate | None = None
 def default_gate() -> SlotGate:
     global _DEFAULT_GATE
     if _DEFAULT_GATE is None:
-        _DEFAULT_GATE = SlotGate(pool_max_messages(), pool_child_reserved_slots())
+        _DEFAULT_GATE = SlotGate(
+            pool_max_messages(),
+            pool_child_reserved_slots(),
+            scan_max=pool_scan_max_slots(),
+        )
     return _DEFAULT_GATE
 
 
@@ -147,6 +251,14 @@ def pool_child_reserved_slots() -> int:
         return max(0, int(raw)) if raw else DEFAULT_CHILD_RESERVED_SLOTS
     except ValueError:
         return DEFAULT_CHILD_RESERVED_SLOTS
+
+
+def pool_scan_max_slots() -> int:
+    raw = (os.environ.get("MOYO_POOL_SCAN_MAX_SLOTS") or "").strip()
+    try:
+        return max(0, int(raw)) if raw else DEFAULT_SCAN_MAX_SLOTS
+    except ValueError:
+        return DEFAULT_SCAN_MAX_SLOTS
 
 
 def reserved_backoff_seconds() -> float:
@@ -209,17 +321,30 @@ def handle_message(
     claim: Callable[[str], OrderClaim] = claim_queued_order,
     gate: SlotGate | None = None,
     pause: Callable[[float], None] = time.sleep,
+    kind_of: Callable[[str, str], str] | None = None,
+    maps_waiting: Callable[[str], bool] | None = None,
 ) -> None:
     """Claim one order, run it, then ack or nack the message."""
     gate = gate or default_gate()
+    kind_of = kind_of or order_kind
+    maps_waiting = maps_waiting or queued_map_waiting
     acquired = False
+    map_run = False
     try:
         order_id = order_id_from_payload(message.data)
         logger.info("received order %s", order_id)
-        if not gate.try_acquire(order_id, priority_from_payload(message.data)):
+        priority_hint = priority_from_payload(message.data)
+        map_run = kind_of(order_id, priority_hint) == MAP_KIND
+        if not map_run and maps_waiting(order_id):
+            logger.info("order %s waits: a MoyoMap run is queued", order_id)
+            pause(reserved_backoff_seconds())
+            message.nack()
+            return
+        if not gate.try_acquire(order_id, priority_hint, map_run=map_run):
             logger.info(
-                "order %s waits: remaining slot(s) are reserved for report children",
+                "order %s waits: %s",
                 order_id,
+                "no free map slot" if map_run else "scan slots are full or reserved for maps",
             )
             pause(reserved_backoff_seconds())
             message.nack()
@@ -252,7 +377,7 @@ def handle_message(
         message.nack()
     finally:
         if acquired:
-            gate.release()
+            gate.release(map_run=map_run)
 
 
 def pool_max_messages() -> int:
@@ -265,8 +390,8 @@ def pool_max_messages() -> int:
 
 
 def _flow_control(pubsub_v1: Any) -> Any:
-    # One extra outstanding message beyond the running cap, so a report child
-    # can still arrive while an ordinary order waits on a reserved slot.
+    # One extra outstanding message beyond the running cap, so a map run
+    # can still arrive while a scan waits on a reserved slot.
     max_messages = pool_max_messages() + (1 if pool_child_reserved_slots() else 0)
     max_lease = float(
         os.environ.get("MOYO_POOL_MAX_LEASE_SECONDS") or DEFAULT_MAX_LEASE_SECONDS

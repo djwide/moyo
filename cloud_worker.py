@@ -333,6 +333,9 @@ class OrderSpec:
     companion_maps: bool | None = None
     # Admin comp order asked for a fresh build (no reuse of a hosted report).
     force_fresh: bool = False
+    # Optional report sections (admin panel or purchased add-ons), e.g.
+    # ["judgments", "gaps"]. See reports/pipeline/addons.py for the keys.
+    addon_sections: list[str] = field(default_factory=list)
 
     def __post_init__(self) -> None:
         folder = (self.storage_folder or "").strip().strip("/")
@@ -567,6 +570,8 @@ def full_build_argv(
     ]
     if spec.include_remediation:
         argv.append("--include-remediation")
+    if spec.addon_sections:
+        argv.extend(["--sections", ",".join(spec.addon_sections)])
     stop_after = stop_after_for(spec)
     if stop_after:
         argv.extend(["--stop-after", stop_after])
@@ -602,12 +607,24 @@ def rebuild_build_argv(
     )
     if spec.include_remediation:
         argv.append("--include-remediation")
+    if spec.addon_sections:
+        argv.extend(["--sections", ",".join(spec.addon_sections)])
     if plan.keep_graphics:
         argv.append("--keep-graphics")
     if plan.keep_content:
         argv.append("--keep-content")
     argv.append("--no-upload")
     return argv
+
+
+def normalize_addon_sections(raw: Any) -> list[str]:
+    """Known add-on section keys from an order (list or comma string)."""
+    from reports.pipeline.addons import normalize_keys
+
+    try:
+        return normalize_keys(raw)
+    except Exception:
+        return []
 
 
 def normalize_product_id(raw: Any, product: str) -> str:
@@ -1420,6 +1437,9 @@ def parse_order(order_id: str, data: dict[str, Any] | None) -> OrderSpec:
             _first(data, "companionMaps", "companion_maps", default=None)
         ),
         force_fresh=bool(_coerce_bool(_first(data, "forceFresh", "force_fresh", default=None))),
+        addon_sections=normalize_addon_sections(
+            _first(data, "addonSections", "addon_sections", default=None)
+        ),
     )
 
 
@@ -4460,7 +4480,9 @@ def run_order(order_id: str, *, already_claimed: bool = False) -> int:
         def _mark(fields: dict[str, Any]) -> None:
             if order_ref is None:
                 return
-            order_ref.update(fields)
+            payload = dict(fields)
+            payload["updatedAt"] = utc_now()
+            order_ref.update(payload)
 
         retry_count = parse_validation_retry_count(data)
         byok = resolve_customer_llm_keys(data, load_secrets=_load_user_llm_secrets)

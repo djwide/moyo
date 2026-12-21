@@ -96,7 +96,7 @@ def test_build_content_doc_uses_action_titles():
     ]
     assert "GPT" not in doc["meta"]["models_tested"]
     assert doc["pages"]["executive_summary"]["title"] == "Executive Summary"
-    assert doc["meta"]["brief"]["kpis"][0]["label"] == "Extracted leads"
+    assert doc["meta"]["brief"]["kpis"][0]["label"] == "Distinct findings"
     assert "Damaging" not in doc["meta"]["brief"]["scan_line"]
     assert doc["pages"]["brief_findings"]["title"] == "Priority Leads"
     assert doc["pages"]["risk_overview"]["title"] == "Exposure Overview"

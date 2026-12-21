@@ -49,7 +49,71 @@ _GROUPS: list[dict[str, Any]] = [
         ],
     },
     {
-        "title": "Evidence Status",
+        "title": "Three Dimensions",
+        "terms": [
+            (
+                "Significance (High / Medium / Low)",
+                "How much a finding matters if it is true. It says nothing about "
+                "whether it is true.",
+            ),
+            (
+                "Evidence: Supported",
+                "A cited source was opened and states the claim. A human "
+                "reviewer's verdict in MoyoMap overrides the automated check.",
+            ),
+            (
+                "Evidence: Partial",
+                "A cited source was opened and states part of the claim.",
+            ),
+            (
+                "Evidence: Unsupported",
+                "The cited source does not state the claim, contradicts it, or "
+                "is a dead link.",
+            ),
+            (
+                "Evidence: Unchecked",
+                "No cited source has been opened and judged: either no source was "
+                "cited, the source has not been checked yet, or it was paywalled.",
+            ),
+            (
+                "Agreement (2 of 4)",
+                "How many of the answering models independently returned the "
+                "claim. Agreement shows repetition, not accuracy.",
+            ),
+            (
+                "Selected citation checks",
+                "Checks run on cited sources of the highest-ranked findings, up "
+                "to a per-report budget. Their results are not a verification "
+                "rate for every finding.",
+            ),
+        ],
+    },
+    {
+        "title": "How Models Produced A Finding",
+        "terms": [
+            (
+                "Generated without web search",
+                "Stated by a model with web search turned off, from its training "
+                "data.",
+            ),
+            (
+                "Surfaced with web search",
+                "Stated only in answers that used hosted web search.",
+            ),
+            (
+                "Model-generated inference",
+                "A conclusion a model reasoned its way to. Premises the model "
+                "stated are shown apart from premises reconstructed by a separate "
+                "analysis call, which are labeled as reconstructed.",
+            ),
+            (
+                "Cross-model agreement",
+                "Returned by half or more of the models that answered.",
+            ),
+        ],
+    },
+    {
+        "title": "Source Status",
         "terms": [
             (
                 "Source-linked",

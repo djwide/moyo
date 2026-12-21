@@ -1,4 +1,4 @@
-{% from "components/macros.j2" import severity_badge, source_refs %}
+{% from "components/macros.j2" import severity_badge, source_refs, evidence_box, citation_line %}
 {# Expects ``parts`` = appendix TOC entries #}
 {% set app = content.pages.appendix or {} %}
 <section class="page page--appendix" id="appendix">
@@ -18,29 +18,53 @@
     <colgroup>
       <col class="col-id" />
       <col class="col-claim" />
-      <col class="col-evidence" />
       <col class="col-sig" />
+      <col class="col-evidence" />
+      <col class="col-agree" />
       <col class="col-models" />
     </colgroup>
     <thead>
       <tr>
         <th>ID</th>
         <th>Claim</th>
-        <th>Evidence</th>
         <th>Significance</th>
+        <th>Evidence</th>
+        <th>Agreement</th>
         <th>Models</th>
       </tr>
     </thead>
     <tbody>
       {% for row in content.inventory or [] %}
-      <tr>
+      <tr id="claim-{{ row.id }}">
         <td class="mono">{{ row.id }}</td>
-        <td class="claim-cell">{{ row.claim | link_cites }} {{ source_refs(row.source_refs) }}</td>
-        <td>{{ row.evidence_status }}{% if row.knowledge %}<span class="inventory-tag">{{ row.knowledge }}</span>{% endif %}{% if row.citation_check %}<span class="inventory-tag inventory-tag--check">{{ row.citation_check }}</span>{% endif %}</td>
+        <td class="claim-cell">{{ row.claim | link_cites }} {{ source_refs(row.source_refs) }}{% if row.theme %}<span class="inventory-tag">{{ row.theme }}</span>{% endif %}{% if row.knowledge %}<span class="inventory-tag">{{ row.knowledge }}</span>{% endif %}</td>
         <td>{{ row.significance }}</td>
+        <td>{{ row.evidence or row.evidence_status }}{% if row.citation_check %}<span class="inventory-tag inventory-tag--check">{{ row.citation_check }}</span>{% elif row.evidence_note and row.evidence == 'Unchecked' %}<span class="inventory-tag">{{ row.evidence_note }}</span>{% endif %}</td>
+        <td class="mono">{{ row.agreement }}</td>
         <td>{{ row.models }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+
+  {% if content.evidence_findings %}
+  <h3 class="appendix-part" id="transcripts">Transcript Excerpts for Top Leads</h3>
+  <p class="section-note">The models' own words for the top leads, with transcript line numbers.</p>
+  {% for f in content.evidence_findings %}
+  <article class="exhibit">
+    <div class="exhibit__head">
+      <span class="mono">{{ f.present_id or f.cluster_id or f.claim_id }}</span>
+      {% for c in f.dimensions and [
+        {"label": "Significance", "value": f.dimensions.significance},
+        {"label": "Evidence", "value": f.dimensions.evidence},
+        {"label": "Agreement", "value": f.dimensions.agreement_label}] or [] %}
+      <span class="dim-chip"><span class="dim-chip__k">{{ c.label }}</span> {{ c.value }}</span>
+      {% endfor %}
+    </div>
+    <p class="exhibit__claim">{{ f.claim | link_cites }}</p>
+    {{ evidence_box(f.raw_excerpt, f.raw_start_line, f.raw_end_line, f.source_cite or f.source_model) }}
+    {{ citation_line(f.citations_display) }}
+  </article>
+  {% endfor %}
+  {% endif %}
 </section>
