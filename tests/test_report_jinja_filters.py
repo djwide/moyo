@@ -401,6 +401,10 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
     assert "ChatGPT (OpenAI gpt-4o)" in basis
     assert "ChatGPT (OpenAI gpt-4o)" in onepage
     assert "models-line" in onepage
+    assert ">Organization<" in onepage
+    assert ">Topic<" in onepage
+    assert ">Organization<" in snap
+    assert ">Topic<" in snap
 
 
 def test_link_cites_wraps_source_refs_and_escapes_html():

@@ -16,7 +16,16 @@
   <div class="cover-body">
     {% if cover_kicker %}<p class="cover-kicker">{{ cover_kicker }}</p>{% endif %}
     <h1 class="cover-title">AI Exposure Assessment</h1>
-    <p class="cover-subject">{{ content.meta.display_topic or content.meta.topic }}</p>
+    <dl class="cover-fields">
+      <div>
+        <dt>Organization</dt>
+        <dd>{{ content.meta.organization or content.meta.display_topic or content.meta.topic }}</dd>
+      </div>
+      <div>
+        <dt>Topic</dt>
+        <dd>{{ content.meta.research_topic or content.meta.display_topic or content.meta.topic }}</dd>
+      </div>
+    </dl>
     <p class="cover-date">{{ content.meta.report_date }}</p>
     {% set brief = content.meta.brief or {} %}
     {% if brief.scan_line %}

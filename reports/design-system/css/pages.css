@@ -201,6 +201,25 @@ code, .mono {
   line-height: 1.35;
   margin: 0 0 3mm;
 }
+.cover-fields {
+  margin: 0 0 3mm;
+}
+.cover-fields > div {
+  margin: 0 0 3.5mm;
+}
+.cover-fields dt {
+  font-family: var(--font-sans);
+  font-size: 9pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--moyo-muted);
+  margin: 0 0 1mm;
+}
+.cover-fields dd {
+  font-size: 17pt;
+  line-height: 1.35;
+  margin: 0;
+}
 .cover-date {
   font-family: var(--font-sans);
   font-size: 11pt;

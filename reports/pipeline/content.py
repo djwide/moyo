@@ -784,6 +784,27 @@ def _display_topic(report_data: dict[str, Any]) -> str:
     return ""
 
 
+def _organization_name(report_data: dict[str, Any]) -> str:
+    """Organization or subject name, kept separate from the research topic."""
+    organization = plain_text(report_data.get("organization") or "").strip()
+    if organization and not _looks_like_scan_wrap(organization):
+        return organization
+    return _display_topic(report_data)
+
+
+def _research_topic(report_data: dict[str, Any]) -> str:
+    """Customer-facing research topic. Prefer a prompt that is not a wrap."""
+    organization = _organization_name(report_data)
+    for candidate in [*_prompts_list(report_data), report_data.get("topic")]:
+        text = plain_text(candidate or "").strip()
+        if text and not _looks_like_scan_wrap(text) and text != organization:
+            return text
+    topic = plain_text(report_data.get("topic") or "").strip()
+    if topic and not _looks_like_scan_wrap(topic):
+        return topic
+    return _display_topic(report_data)
+
+
 def _customer_prompts(report_data: dict[str, Any]) -> list[str]:
     display = _display_topic(report_data)
     if display:
@@ -957,6 +978,8 @@ def _onepage_sheet(
     languages: list[str],
     report_date: str,
     display_topic: str,
+    organization: str = "",
+    research_topic: str = "",
     n_attempted: int,
     n_substantive: int,
     leads: list[dict[str, Any]],
@@ -1031,7 +1054,9 @@ def _onepage_sheet(
     responded = n_substantive or models
     contested = counts["contested"]
     return {
-        "subject": display_topic,
+        "subject": organization or display_topic,
+        "organization": organization or display_topic,
+        "topic": research_topic or display_topic,
         "judgment": judgment,
         "meta_line": (
             f"{report_date} · {responded} of {n_attempted or models} models answered · "
@@ -1162,6 +1187,8 @@ def build_content_doc(
             top["prompt_language"] = match.get("prompt_language") or top.get("prompt_language")
     pull = plain_text(top.get("text") or "")
     display_topic = _display_topic(report_data)
+    organization = _organization_name(report_data)
+    research_topic = _research_topic(report_data)
     # Customer-facing templates never show reconstructed retrieval wraps.
     prompts = _customer_prompts(report_data)
     exec_page = _build_executive_page(
@@ -1427,6 +1454,8 @@ def build_content_doc(
         languages=prompt_languages,
         report_date=report_date,
         display_topic=display_topic or str(report_data.get("topic") or ""),
+        organization=organization,
+        research_topic=research_topic,
         n_attempted=n_attempted,
         n_substantive=n_substantive or n_models,
         citation=citation,
@@ -1455,6 +1484,8 @@ def build_content_doc(
             "run_id": report_data.get("run_id"),
             "topic": display_topic or report_data.get("topic"),
             "display_topic": display_topic or None,
+            "organization": organization or None,
+            "research_topic": research_topic or None,
             "subject_detail": (report_data.get("subject_detail") or "").strip() or None,
             "prompts": prompts,
             "headline": headline,
@@ -1676,7 +1707,8 @@ def render_report_md(content: dict[str, Any]) -> str:
     lines = [
         "# AI Exposure Assessment",
         "",
-        str(meta.get("display_topic") or meta.get("topic") or ""),
+        f"Organization: {meta.get('organization') or meta.get('display_topic') or meta.get('topic') or ''}",
+        f"Topic: {meta.get('research_topic') or meta.get('display_topic') or meta.get('topic') or ''}",
         "",
         f"_Run `{meta.get('run_id')}` · {meta.get('report_date')}_",
         "",

@@ -38,6 +38,21 @@ def test_order_storage_folder_is_topic_not_ord_id():
     assert not folder.startswith("ord_")
 
 
+def test_parse_order_keeps_organization_separate_from_display_topic():
+    spec = cw.parse_order(
+        "ord_org_topic",
+        {
+            "product": "snapshot_raw",
+            "organization": "Anthropic",
+            "scanTargetName": "Anthropic",
+            "prompts": ["What can AI reveal about Anthropic's financial health?"],
+        },
+    )
+    assert spec.organization == "Anthropic"
+    assert spec.display_topic == "Anthropic"
+    assert spec.prompts[0].startswith("What can AI reveal")
+
+
 def test_parse_order_storage_folder_from_prompt():
     spec = cw.parse_order(
         "ord_gui_20260821T085712Z_a3f9c2e1",

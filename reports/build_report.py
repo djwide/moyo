@@ -805,6 +805,12 @@ def main(argv: list[str] | None = None) -> int:
         ),
     )
     ap.add_argument(
+        "--organization",
+        type=str,
+        default=None,
+        help="Organization or subject name, shown separately from the research topic.",
+    )
+    ap.add_argument(
         "--subject-detail",
         type=str,
         default=None,
@@ -877,6 +883,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg.setdefault("render", {})["audience"] = args.audience
     if args.display_topic:
         cfg.setdefault("render", {})["display_topic"] = args.display_topic
+    if args.organization:
+        cfg.setdefault("render", {})["organization"] = args.organization
     if args.subject_detail:
         cfg.setdefault("render", {})["subject_detail"] = args.subject_detail
     if args.sections:
@@ -964,6 +972,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     if display_topic:
         render_cfg["display_topic"] = display_topic
+    organization = (
+        (args.organization or "").strip()
+        or str(render_cfg.get("organization") or "").strip()
+        or str(prior_report.get("organization") or "").strip()
+    )
+    if organization:
+        render_cfg["organization"] = organization
     subject_detail = resolve_cover_field(
         key="subject_detail",
         explicit=args.subject_detail,
@@ -1140,6 +1155,11 @@ def main(argv: list[str] | None = None) -> int:
         display_topic = (render_cfg.get("display_topic") or "").strip()
         if display_topic:
             report_data["display_topic"] = display_topic
+        organization = (render_cfg.get("organization") or "").strip()
+        if organization:
+            report_data["organization"] = organization
+        elif prior_report.get("organization") and not (report_data.get("organization") or "").strip():
+            report_data["organization"] = prior_report["organization"]
         subject_detail = (render_cfg.get("subject_detail") or "").strip()
         if subject_detail:
             report_data["subject_detail"] = subject_detail
@@ -1178,6 +1198,9 @@ def main(argv: list[str] | None = None) -> int:
         display_topic = (render_cfg.get("display_topic") or "").strip()
         if display_topic and not (report_data.get("display_topic") or "").strip():
             report_data["display_topic"] = display_topic
+        organization = (render_cfg.get("organization") or "").strip()
+        if organization and not (report_data.get("organization") or "").strip():
+            report_data["organization"] = organization
         subject_detail = (render_cfg.get("subject_detail") or "").strip()
         if subject_detail and not (report_data.get("subject_detail") or "").strip():
             report_data["subject_detail"] = subject_detail
@@ -1206,6 +1229,9 @@ def main(argv: list[str] | None = None) -> int:
         display_topic = (render_cfg.get("display_topic") or "").strip()
         if display_topic:
             report_data["display_topic"] = display_topic
+        organization = (render_cfg.get("organization") or "").strip()
+        if organization:
+            report_data["organization"] = organization
         subject_detail = (render_cfg.get("subject_detail") or "").strip()
         if subject_detail:
             report_data["subject_detail"] = subject_detail

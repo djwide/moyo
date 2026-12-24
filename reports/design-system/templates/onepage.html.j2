@@ -28,7 +28,16 @@
     <div class="snap-masthead">
       <div class="snap-masthead__text">
         <p class="eyebrow">AI Exposure Assessment</p>
-        <h1 class="headline">{{ sheet.subject or content.meta.display_topic or content.meta.topic }}</h1>
+        <dl class="snap-fields">
+          <div>
+            <dt>Organization</dt>
+            <dd class="headline">{{ sheet.organization or content.meta.organization or sheet.subject or content.meta.display_topic or content.meta.topic }}</dd>
+          </div>
+          <div>
+            <dt>Topic</dt>
+            <dd class="snap-topic">{{ sheet.topic or content.meta.research_topic or content.meta.display_topic or content.meta.topic }}</dd>
+          </div>
+        </dl>
         {% if sheet.meta_line %}
         <p class="models-line">{{ sheet.meta_line }}</p>
         {% else %}

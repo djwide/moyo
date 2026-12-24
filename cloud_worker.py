@@ -317,6 +317,7 @@ class OrderSpec:
     source: str | None = None
     storage_folder: str = ""
     display_topic: str | None = None
+    organization: str | None = None
     scan_audience: str = "organization"
     subject_detail: str | None = None
     moyomap_context: dict[str, Any] = field(default_factory=dict)
@@ -1304,6 +1305,7 @@ def parse_order(order_id: str, data: dict[str, Any] | None) -> OrderSpec:
     prompts = normalize_prompts(
         _first(data, "prompts", "customerPrompts", "customer_prompts", "prompt")
     )
+    organization = str(_first(data, "organization", default="") or "").strip() or None
     display_topic = _first(
         data,
         "scanTargetName",
@@ -1412,6 +1414,7 @@ def parse_order(order_id: str, data: dict[str, Any] | None) -> OrderSpec:
             _first(data, "storageFolder", "storage_folder", default="") or ""
         ).strip(),
         display_topic=display_topic,
+        organization=organization,
         scan_audience=scan_audience,
         subject_detail=subject_detail,
         moyomap_context=normalize_moyomap_context(
@@ -2180,6 +2183,9 @@ def _write_report_config(
     if spec.display_topic:
         cfg.setdefault("render", {})
         cfg["render"]["display_topic"] = spec.display_topic
+    if spec.organization:
+        cfg.setdefault("render", {})
+        cfg["render"]["organization"] = spec.organization
     cfg.setdefault("render", {})
     cfg["render"]["audience"] = spec.scan_audience or "organization"
     if spec.subject_detail:

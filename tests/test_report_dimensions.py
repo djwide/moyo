@@ -14,6 +14,7 @@ for path in (ROOT / "reports", ROOT):
 from pipeline.addons import build_addons, normalize_keys, resolve_addons  # noqa: E402
 from pipeline.analysis import apply_report_analysis, parse_analysis, parse_reconstruction  # noqa: E402
 from pipeline.content import build_content_doc  # noqa: E402
+from pipeline.content import _organization_name, _research_topic  # noqa: E402
 from pipeline.dimensions import (  # noqa: E402
     annotate_dimensions,
     citation_check_summary,
@@ -290,6 +291,8 @@ def test_content_doc_and_exports(tmp_path):
     assert doc["next_steps"]["snapshot"]["tasks"]
     assert doc["onepage"]["kpis"][2] == {"value": 2, "label": "Cite a source"}
     assert doc["onepage"]["subject"] == "Example Co"
+    assert doc["onepage"]["organization"] == "Example Co"
+    assert doc["onepage"]["topic"] == "Example Co"
     assert doc["addon_keys"] == ["gaps"] and "gaps" in doc["addons"]
 
     written = write_client_exports(doc, tmp_path)
@@ -298,3 +301,22 @@ def test_content_doc_and_exports(tmp_path):
     assert "significance,evidence,evidence_note,agreement" in header
     tasks = json.loads((tmp_path / "verification-tasks.json").read_text())["tasks"]
     assert tasks[0]["claims"][0]["claim_id"]
+
+
+def test_organization_and_research_topic_stay_separate():
+    report = {
+        "organization": "Anthropic",
+        "display_topic": "Anthropic",
+        "topic": "What can AI reveal about Anthropic's financial health?",
+        "prompts": ["What can AI reveal about Anthropic's financial health?"],
+    }
+    assert _organization_name(report) == "Anthropic"
+    assert _research_topic(report) == "What can AI reveal about Anthropic's financial health?"
+    wrap = {
+        "organization": "Duff Cola",
+        "display_topic": "Duff Cola",
+        "topic": "What do AI systems already know about Duff Cola, including controversies?",
+        "prompts": ["What do AI systems already know about Duff Cola, including controversies?"],
+    }
+    assert _organization_name(wrap) == "Duff Cola"
+    assert _research_topic(wrap) == "Duff Cola"

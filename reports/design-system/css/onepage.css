@@ -82,11 +82,35 @@ body {
 }
 .headline {
   font-family: var(--font-display);
-  font-size: 28pt;
+  font-size: 22pt;
   font-weight: 700;
   letter-spacing: -0.02em;
   margin: 0;
   line-height: 1.1;
+}
+.snap-fields {
+  margin: 0.8mm 0 0;
+}
+.snap-fields > div {
+  margin: 0 0 1.2mm;
+}
+.snap-fields dt {
+  font-family: var(--font-sans);
+  font-size: 7.5pt;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--moyo-muted);
+  margin: 0;
+}
+.snap-fields dd {
+  margin: 0;
+}
+.snap-topic {
+  font-family: var(--font-display);
+  font-size: 13pt;
+  font-weight: 600;
+  line-height: 1.25;
+  margin: 0;
 }
 .models-line {
   font-family: var(--font-sans);
