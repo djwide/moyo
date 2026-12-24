@@ -1,5 +1,7 @@
 from pathlib import Path
 
+import pytest
+
 from pipeline.citations import (
     citation_entry,
     citation_match_keys,
@@ -235,17 +237,21 @@ def test_excerpt_url_is_kept():
     assert citations == ["https://disclosures-clerk.house.gov/"]
 
 
-def test_onepage_template_contains_no_anchor_elements():
-    template = (
-        Path(__file__).resolve().parents[1]
-        / "reports"
-        / "design-system"
-        / "templates"
-        / "onepage.html.j2"
-    ).read_text(encoding="utf-8")
+def test_onepage_links_only_to_the_live_map_and_cited_sources():
+    from build_report import check_onepage_links
 
-    assert "<a " not in template.lower()
-    assert "<a>" not in template.lower()
+    content = {
+        "live": {"href": "https://moyomap.com/maps/m1"},
+        "onepage": {"priority": [{"live": {"href": "https://moyomap.com/maps/m1?claim=C0004"},
+                                  "source": {"url": "https://example.com/a?x=1&y=2"}}]},
+    }
+    check_onepage_links(
+        '<a class="snap-live" href="https://moyomap.com/maps/m1">x</a>'
+        '<a href="https://moyomap.com/maps/m1?claim=C0004">x</a><a href="https://example.com/a?x=1&amp;y=2">x</a>',
+        content,
+    )
+    with pytest.raises(SystemExit):
+        check_onepage_links('<a href="https://elsewhere.example/">x</a>', content)
 
 
 def test_title_surfaces_use_only_report_date():

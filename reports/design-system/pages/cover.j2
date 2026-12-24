@@ -22,6 +22,13 @@
     {% if brief.scan_line %}
     <p class="cover-scanline">{{ brief.scan_line }}</p>
     {% endif %}
+    {% set live = content.live if content.live is defined and content.live else {} %}
+    {% if live.href %}
+    <a class="cover-live" href="{{ live.href }}">
+      {% if live.qr %}<span class="cover-live__qr">{{ live.qr | safe }}</span>{% endif %}
+      <span><strong>{{ live.label }}</strong><span>{{ live.display }}</span></span>
+    </a>
+    {% endif %}
   </div>
 
   {% if toc %}

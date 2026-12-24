@@ -26,6 +26,7 @@ from typing import Any, Iterable, Mapping
 from graphics.style import short_model_name
 
 from .drift import match_findings
+from .live_links import claim_links, public_map_href
 
 FILENAME = "companion_maps.json"
 ROOT = "root"
@@ -235,7 +236,7 @@ def _map_summary(map_row: Mapping[str, Any], aliases: Mapping[str, str]) -> dict
         "provider": map_row.get("provider") or (provider_for(model) if model else None),
         "theme": map_row.get("theme") or None,
         "map_id": str(map_row.get("mapId") or ""),
-        "href": str(map_row.get("href") or ""),
+        "href": public_map_href(map_row.get("href")),
         "status": str(map_row.get("status") or "ready"),
         "claim_count": len(claims),
         "scan_claims": sum(1 for c in claims if str(c.get("origin") or "scan") == "scan"),
@@ -624,7 +625,19 @@ def build_companion_analysis(
         summary["findings"] = map_tree_findings(map_row, scan_by_text)
         summaries.append(summary)
     bad_rows, excluded = bad_citations_by_model(report_data, maps, aliases)
+    full = raw.get("investigation") if isinstance(raw.get("investigation"), Mapping) else {}
+    comparison = raw.get("comparison") if isinstance(raw.get("comparison"), Mapping) else None
+    history = raw.get("baselineHistory") if isinstance(raw.get("baselineHistory"), Mapping) else None
     analysis: dict[str, Any] = {
+        "investigation": (
+            {"map_id": str(full.get("mapId") or ""), "href": public_map_href(full.get("href"))}
+            if full.get("href")
+            else None
+        ),
+        # The whole-scan map first, so a claim opens in full context.
+        "claim_links": claim_links([full, *maps]),
+        "comparison": dict(comparison) if comparison else None,
+        "baseline_history": dict(history) if history else None,
         "topic": topic,
         "maps": summaries,
         "agreement": model_agreement(maps, aliases),
@@ -659,7 +672,7 @@ def apply_companion_maps(
     A no-op that also clears any stale analysis when the file is absent.
     """
     raw = load_companion_maps(run_dir)
-    if not raw or not raw.get("maps"):
+    if not raw or not (raw.get("maps") or raw.get("investigation")):
         report_data.pop("companion_maps", None)
         return None
     analysis = build_companion_analysis(raw, report_data, aliases=aliases)

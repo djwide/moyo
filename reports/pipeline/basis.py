@@ -72,6 +72,8 @@ def _corroborating_outputs(finding: dict[str, Any]) -> list[dict[str, Any]]:
             rows.append(
                 {
                     "claim_id": m.get("claim_id"),
+                    # Merged paraphrases carry the id of the finding they became.
+                    "present_id": present_id(finding),
                     "source": m.get("source_model"),
                     "source_model": m.get("source_model"),
                     "claim": plain_text(m.get("claim")),
@@ -85,6 +87,7 @@ def _corroborating_outputs(finding: dict[str, Any]) -> list[dict[str, Any]]:
     return [
         {
             "claim_id": finding.get("claim_id"),
+            "present_id": present_id(finding),
             "source": finding.get("source_cite") or finding.get("source_model"),
             "source_model": finding.get("source_model"),
             "claim": plain_text(finding.get("claim")),

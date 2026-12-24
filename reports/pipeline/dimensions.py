@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections import Counter
 from typing import Any, Iterable
 
+from .counts import answering_names, citation_rate, is_contested, model_count, pct
 from .provenance import has_source_url, research_significance
 
 SIGNIFICANCE_LEVELS = ("High", "Medium", "Low")
@@ -81,27 +82,13 @@ def evidence_level(finding: dict[str, Any]) -> tuple[str, str, bool]:
     return "Unchecked", "No source cited", False
 
 
-def _model_names(finding: dict[str, Any]) -> list[str]:
-    models = finding.get("source_models")
-    if isinstance(models, list) and models:
-        return [str(m) for m in models if str(m).strip()]
-    one = str(finding.get("source_model") or "").strip()
-    return [one] if one else []
-
-
-def agreement_count(finding: dict[str, Any]) -> int:
-    try:
-        stated = int(finding.get("corroboration") or 1)
-    except (TypeError, ValueError):
-        stated = 1
-    return max(1, stated, len(set(_model_names(finding))))
-
-
-def dimensions(finding: dict[str, Any], n_answering: int) -> dict[str, Any]:
+def dimensions(
+    finding: dict[str, Any], n_answering: int, aliases: dict[str, str] | None = None
+) -> dict[str, Any]:
     level, note, human = evidence_level(finding)
-    agree = agreement_count(finding)
+    agree = model_count(finding, aliases)
     of = max(int(n_answering or 0), agree)
-    contested = str(finding.get("status") or "").upper() == "CONTESTED"
+    contested = is_contested(finding)
     return {
         "significance": research_significance(finding),
         "evidence": level,
@@ -115,17 +102,15 @@ def dimensions(finding: dict[str, Any], n_answering: int) -> dict[str, Any]:
     }
 
 
-def annotate_dimensions(findings: Iterable[dict[str, Any]], n_answering: int) -> None:
+def annotate_dimensions(
+    findings: Iterable[dict[str, Any]], n_answering: int, aliases: dict[str, str] | None = None
+) -> None:
     for finding in findings:
-        finding["dimensions"] = dimensions(finding, n_answering)
+        finding["dimensions"] = dimensions(finding, n_answering, aliases)
 
 
-def answering_models(findings: Iterable[dict[str, Any]]) -> int:
-    seen: set[str] = set()
-    for finding in findings:
-        for name in _model_names(finding):
-            seen.add(name)
-    return len(seen)
+def answering_models(findings: Iterable[dict[str, Any]], aliases: dict[str, str] | None = None) -> int:
+    return len(answering_names(findings, aliases))
 
 
 def dimension_profile(findings: list[dict[str, Any]]) -> dict[str, Any]:
@@ -150,6 +135,7 @@ def dimension_profile(findings: list[dict[str, Any]]) -> dict[str, Any]:
         "high_by_evidence": {level: high_by_evidence.get(level, 0) for level in EVIDENCE_LEVELS},
         "agreement": {str(k): agree[k] for k in sorted(agree)},
         "multi_model": multi,
+        "contested": sum(1 for f in findings if (f.get("dimensions") or {}).get("contested")),
         "source_cited": sum(1 for f in findings if (f.get("dimensions") or {}).get("source_cited")),
         "human_confirmed": sum(1 for f in findings if (f.get("dimensions") or {}).get("human_confirmed")),
     }
@@ -169,6 +155,8 @@ def citation_check_summary(fact: dict[str, Any] | None) -> dict[str, Any] | None
     totals = dict(fact.get("totals") or {})
     if checks:
         totals = Counter(str(row.get("outcome") or "") for row in checks)
+    rate = citation_rate(totals)
+    judged = rate["judged"]
     rows = []
     for key, label, members in CHECK_CATEGORIES:
         count = sum(int(totals.get(m) or 0) for m in members)
@@ -177,7 +165,8 @@ def citation_check_summary(fact: dict[str, Any] | None) -> dict[str, Any] | None
                 "key": key,
                 "label": label,
                 "count": count,
-                "pct": round(100 * count / total) if total else 0,
+                # Share of judged checks. Unread pages have no share.
+                "pct": pct(count, judged) if key != "unjudged" else None,
             }
         )
     human = sum(1 for row in checks if _human(row))
@@ -189,15 +178,25 @@ def citation_check_summary(fact: dict[str, Any] | None) -> dict[str, Any] | None
         "budget": fact.get("budget"),
         "rows": rows,
         "supported": supported,
-        "supported_pct": rows[0]["pct"],
+        "judged": judged,
+        "unjudged": rate["unjudged"],
+        "supported_pct": rate["supported_pct"] or 0,
         "human_confirmed": human,
         "headline": (
-            f"{supported} of {total} selected citation checks ({rows[0]['pct']}%) fully "
+            f"{supported} of {judged} citations we could judge ({rate['supported_pct']}%) fully "
             "support the claim they were cited for."
+            if judged
+            else f"None of the {total} cited sources we opened could be read and judged."
         ),
         "scope_note": (
             "These are selected citation checks on the highest-ranked findings, "
             "not a verification rate for every finding in the report."
+            + (
+                f" {total} citations were checked; {rate['unjudged']} could not be read (paywalled or "
+                "unreadable) and are left out of the percentages."
+                if rate["unjudged"]
+                else ""
+            )
             + (
                 f" {human} {'check was' if human == 1 else 'checks were'} confirmed by a human reviewer."
                 if human

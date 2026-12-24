@@ -233,6 +233,7 @@ def parse_analysis(raw: Any, known_ids: set[str]) -> dict[str, Any]:
         "discovery": _clean(data.get("discovery"), 700),
         "meaning": _clean(data.get("meaning"), 700),
         "next": _clean(data.get("next"), 500),
+        "risk_judgment": _clean(data.get("risk_judgment"), 500),
         "leads": leads,
         "theme_questions": questions,
         "judgments": _items("judgments", ("judgment", "basis", "confidence")),

@@ -170,9 +170,10 @@ def test_classify_keeps_stored_mode_and_marks_unknown():
 
 def test_consensus_tiers():
     assert consensus_tier(1, 4) == "single"
-    assert consensus_tier(2, 4) == "consensus"
+    assert consensus_tier(2, 4) == "shared"  # half is not a majority
+    assert consensus_tier(3, 4) == "consensus"
     assert consensus_tier(2, 6) == "shared"
-    assert consensus_tier(3, 6) == "consensus"
+    assert consensus_tier(3, 6) == "shared" and consensus_tier(4, 6) == "consensus"
 
 
 def test_inference_premises_parsed_from_excerpt():
@@ -352,7 +353,9 @@ def test_apply_fact_check_annotates_and_scores():
     by_model = {r["model"]: r for r in accuracy_by_model(summary["checks"])}
     assert by_model["GPT"]["accuracy"] == 1.0
     assert by_model["Claude"]["accuracy"] == 0.0
-    assert fact_check_takeaway(summary) == "1 of 3 cited sources support the claim they were cited for."
+    assert fact_check_takeaway(summary) == (
+        "1 of 3 citations we could judge (33%) fully support the claim they were cited for."
+    )
     assert "contradict" in fact_check_detail(summary)
 
 
@@ -485,7 +488,7 @@ def test_charts_render_and_handle_empty():
         drift_svg({}),
     ):
         assert svg.startswith("<svg")
-    assert "50% right" in citation_accuracy_svg(
+    assert "1/2 · 50%" in citation_accuracy_svg(
         {"by_model": [{"model": "GPT", "checked": 2, "supported": 1, "broken": 1, "accuracy": 0.5}]}
     )
 

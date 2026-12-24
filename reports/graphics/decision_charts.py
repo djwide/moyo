@@ -75,6 +75,12 @@ def model_findings_bars_svg(rows: Sequence[Mapping[str, Any]], *, width: int = 6
     return svg_root(width, height, "".join(parts))
 
 
+def _group_label(text: str, total: Any, drawn: int) -> str:
+    """Label with the full count, never just the columns that fit."""
+    count = drawn if total is None else int(total)
+    return f"{text} ({count})" if count == drawn else f"{text} ({count}; {drawn} drawn)"
+
+
 def reproduction_matrix_svg(rep: Mapping[str, Any] | None, *, width: int = 640) -> str:
     """Findings (columns) by model (rows). Filled = the model stated it."""
     rep = rep or {}
@@ -104,8 +110,8 @@ def reproduction_matrix_svg(rep: Mapping[str, Any] | None, *, width: int = 640) 
 
     parts: list[str] = []
     for group, start, text in (
-        (multi, 0, f"Stated by 2+ models ({len(multi)})"),
-        (single, len(multi), f"One model only ({len(single)})"),
+        (multi, 0, _group_label("Stated by 2+ models", rep.get("multi"), len(multi))),
+        (single, len(multi), _group_label("One model only", rep.get("single"), len(single))),
     ):
         if not group:
             continue
@@ -127,7 +133,7 @@ def reproduction_matrix_svg(rep: Mapping[str, Any] | None, *, width: int = 640) 
         for c, col in enumerate(columns):
             filled = model in col["models"]
             parts.append(
-                f'<rect x="{col_x(c) + 0.75:.1f}" y="{y + 1:.1f}" width="{cw - 1.5:.1f}" '
+                f'<rect x="{col_x(c) + 0.75:.1f}" y="{y + 1:.1f}" width="{max(cw - 1.5, cw * 0.7):.1f}" '
                 f'height="{ch - 2:.1f}" fill="{TEAL_DEEP if filled else CREAM}"/>'
             )
 

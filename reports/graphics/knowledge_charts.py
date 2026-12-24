@@ -13,6 +13,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
+from pipeline.counts import citation_rate, majority_min
+
 from .style import (
     CREAM,
     FONT,
@@ -177,7 +179,7 @@ def agreement_histogram_svg(profile: Mapping[str, Any] | None, *, width: int = 6
     peak = max(counts.values()) or 1
     slot = plot_w / len(xs)
     bar_w = min(48.0, slot * 0.6)
-    consensus_min = max(2, -(-n_models // 2)) if n_models >= 2 else None
+    consensus_min = majority_min(n_models) if n_models >= 2 else None
     parts = []
     for tick in (0, peak):
         y = top + plot_h - plot_h * tick / peak
@@ -204,7 +206,7 @@ def agreement_histogram_svg(profile: Mapping[str, Any] | None, *, width: int = 6
         x0 = left + slot * (consensus_min - 1)
         parts.append(f'<line x1="{x0:.1f}" y1="{top - 6}" x2="{x0:.1f}" y2="{top + plot_h}" '
                      f'stroke="{INK}" stroke-width="1" stroke-dasharray="3 3"/>')
-        parts.append(_text(x0 + 6, top + 4, "cross-model agreement →", size=SMALL_SIZE, fill=INK))
+        parts.append(_text(x0 + 6, top + 4, "more than half of the models →", size=SMALL_SIZE, fill=INK))
     return svg_root(width, height, "".join(parts))
 
 
@@ -320,7 +322,7 @@ def citation_accuracy_svg(
         parts.append(_icon(icon, lx + 6, ly - 4, color))
         parts.append(_text(lx + 16, ly, label, size=SMALL_SIZE))
         lx += w
-    label_w, value_w, bar_h, gap = 120, 72, 18, 10
+    label_w, value_w, bar_h, gap = 120, 88, 18, 10
     top = ly + 14
     height = top + len(rows) * (bar_h + gap) + 8
     usable = width - label_w - value_w - 8
@@ -342,8 +344,8 @@ def citation_accuracy_svg(
                 parts.append(_text(x + draw_w / 2, y + bar_h - 5, value, size=SMALL_SIZE,
                                    anchor="middle", fill=ink, mono=True))
             x += w
-        acc = row.get("accuracy")
-        acc_txt = f"{round(float(acc) * 100)}% right" if acc is not None else "n/a"
+        rate = citation_rate(row)
+        acc_txt = f"{rate['supported']}/{rate['judged']} · {rate['supported_pct']}%" if rate["judged"] else "none judged"
         parts.append(_text(x + 6, y + bar_h - 5, acc_txt, size=SMALL_SIZE, mono=True))
     parts.append(f'<line x1="{label_w}" y1="{top - 4}" x2="{label_w}" y2="{height - 6}" stroke="{RULE}" stroke-width="1"/>')
     return svg_root(width, height, "".join(parts))

@@ -50,6 +50,7 @@ gui = [
 reports = [
     "jinja2>=3.1",
     "weasyprint>=60",
+    "segno>=1.6",  # QR codes that link the PDFs to the live map
     "google-cloud-storage>=2.14.0",
     "google-auth>=2.0.0",
 ]

@@ -696,6 +696,8 @@ def apply_fact_check(
                             "status",
                             "quote",
                             "page_title",
+                            # A human verdict outranks the automated one.
+                            "checked_by",
                             "checker_model",
                             "checker_provider",
                             "independence",
@@ -728,8 +730,15 @@ def fact_check_takeaway(summary: dict[str, Any]) -> str:
     checked = int(summary.get("checked") or 0)
     if not checked:
         return "No finding in this run cited a URL, so no citation could be checked."
-    supported = int((summary.get("totals") or {}).get("supported") or 0)
-    return f"{supported} of {checked} cited sources support the claim they were cited for."
+    from .counts import citation_rate
+
+    rate = citation_rate(summary.get("totals") or {})
+    if not rate["judged"]:
+        return f"None of the {checked} cited sources we opened could be read and judged."
+    return (
+        f"{rate['supported']} of {rate['judged']} citations we could judge "
+        f"({rate['supported_pct']}%) fully support the claim they were cited for."
+    )
 
 
 def fact_check_detail(summary: dict[str, Any]) -> str:

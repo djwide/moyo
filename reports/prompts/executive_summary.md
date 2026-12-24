@@ -47,8 +47,10 @@ Rules:
 - `model_commonality` and `model_differences` contrast the tested models.
   Commonality is corroborated facts. Differences are unique, contested, or
   outlier disclosures. Name models and claim IDs already in the JSON.
+- Counts: copy them from `figures` and nowhere else. Never compute, round, or estimate one. "Cite a source" means the model named a URL; it does not mean the source was confirmed.
+- Do not call agreement between models a consensus. `majority_agreement_findings` were stated by more than half of the models.
 - `knowledge` says how many findings the models generated without web search, surfaced with web search, or produced as model-generated inferences. When it is present, `summary` states that split in one sentence. Never present an inferred finding as fact; call it an inference.
-- `citation_check` reports cited pages we opened and read. When it is present, `confidence_rationale` mentions how many cited sources support their claims, and a lead finding whose claim ID is in `failed_claim_ids` must not be described as source-backed.
+- `citation_check` reports cited pages we opened and read. When it is present, `confidence_rationale` mentions `supported_of_judged` exactly as written, and a lead finding whose claim ID is in `failed_claim_ids` must not be described as source-backed.
 - `disagreements` and `bad_citations` come from companion maps where models from other providers reviewed each claim and checked its cited pages. When they are present: `model_differences` names the main disagreement (the claim, who stated it, who disputed it); `confidence_rationale` names the model whose citations failed most often, with its count. A claim in `disagreements.contested_claims` is never presented as settled fact in `headline`, `summary`, or `top_finding_blurb`; call it disputed and say by whom.
 - Plain prose only in string values — never `**bold**`, headings, or markdown lists.
 - Do not use: delve, testament, landscape, underscore, pivotal, robust, leverage, revolutionize, comprehensive, it is important to note, in today's world.

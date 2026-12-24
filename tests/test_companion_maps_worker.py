@@ -369,9 +369,11 @@ class FakeClient:
 
     def create_map_from_scan(self, order_id, slice_, *, n, title=None):
         self.calls.append(("create", slice_, n, title))
-        map_id = f"map{len(self.maps) + 1}"
+        map_id = "full" if slice_["kind"] == "full" else f"map{len([m for m in self.maps if m != 'full']) + 1}"
         rows = self.report["findings_all"]
-        if slice_["kind"] == "model":
+        if slice_["kind"] == "full":
+            keep = rows
+        elif slice_["kind"] == "model":
             keep = [r for r in rows if any(normalize_source_label(m) == slice_["model"] for m in r["source_models"])]
         else:
             keep = rows[:3]
@@ -379,7 +381,8 @@ class FakeClient:
             "id": map_id,
             "claims": [
                 {"id": f"{map_id}-n{i}", "parentId": "root", "depth": 1, "claim": r["claim"], "title": None,
-                 "citations": [], "sourceModels": r["source_models"], "significance": "medium"}
+                 "citations": [], "sourceModels": r["source_models"], "significance": "medium",
+                 "number": f"C{i + 1:04d}", "href": f"/maps/{map_id}?claim=C{i + 1:04d}"}
                 for i, r in enumerate(keep)
             ],
         }
@@ -404,6 +407,14 @@ class FakeClient:
     def start_second_opinions(self, map_id, *, order_id, n, per_claim=2, claim_ids=None):
         self.calls.append(("opinion", map_id, per_claim))
         return self._job()
+
+    def start_compare(self, map_id, other_ids, *, order_id, n, models=None):
+        self.calls.append(("compare", map_id, other_ids, models))
+        return {"job": {**self._job()["job"], "compareId": "cmp1"}}
+
+    def get_compare(self, compare_id):
+        return {"id": compare_id, "status": "ready", "href": f"/compare/content/{compare_id}",
+                "bottomLine": "They differ.", "agreement": [], "disagreement": [], "emphasis": [], "maps": []}
 
     def get_job(self, job_id):
         return {"job": {"id": job_id, "status": "running" if job_id in self.stuck else "complete"}}
@@ -451,7 +462,7 @@ def test_builder_writes_contract_shape():
         "kind", "label", "model", "provider", "theme", "sectionId", "mapId", "href", "status", "expansion",
         "claims", "citationChecks", "secondOpinions", "noIndependentChecker",
     }
-    assert model_map["href"] == "https://moyomap.example/workspace?project=map1"
+    assert model_map["href"] == "https://moyomap.example/maps/map1"
     assert model_map["status"] == "ready" and model_map["expansion"] is None
     assert all(c["origin"] == "scan" for c in model_map["claims"])
     assert model_map["secondOpinions"][0]["findings"][0]["verdict"] == "contest"
@@ -466,15 +477,55 @@ def test_builder_writes_contract_shape():
     assert sum(1 for call in client.calls if call[0] == "cite") == 5
     assert all(call[2] == 2 for call in client.calls if call[0] == "opinion")
     assert all(call[2]["action"] == cb.EXPAND_ACTION for call in client.calls if call[0] == "expand")
+    # One whole-scan map: no deep dive, checks, or second opinions on it.
+    full = payload["investigation"]
+    assert full["href"] == "https://moyomap.example/maps/full"
+    assert len(full["claims"]) == len(report["findings_all"])
+    assert full["claims"][0]["href"] == "https://moyomap.example/maps/full?claim=C0001"
+    assert not any("full" in call[1:2] for call in client.calls if call[0] != "create")
+    # One comparison of the three model maps.
+    assert [c for c in client.calls if c[0] == "compare"][0][1:3] == ("map1", ["map2", "map3"])
+    assert payload["comparison"]["href"] == "https://moyomap.example/compare/content/cmp1"
     order_rows = cb.order_companion_maps(payload)
+    assert order_rows[-1]["kind"] == "full"
     assert order_rows[0] == {"kind": "model", "label": "ChatGPT (OpenAI gpt-4o) view", "mapId": "map1",
-                             "href": "https://moyomap.example/workspace?project=map1",
+                             "href": "https://moyomap.example/maps/map1",
                              "model": "ChatGPT (OpenAI gpt-4o)", "provider": "openai"}
+
+
+def test_builder_survives_an_api_without_the_new_endpoints():
+    report, layout = _fixture_scan()
+
+    class OldApi(FakeClient):
+        def create_map_from_scan(self, order_id, slice_, **kw):
+            if slice_["kind"] == "full":
+                raise MoyoMapApiError(400, "invalid_slice", "unknown slice")
+            return super().create_map_from_scan(order_id, slice_, **kw)
+
+        def start_compare(self, *a, **k):
+            raise MoyoMapApiError(402, "credits", "no credits")
+
+    payload = _builder(OldApi(report)).build(report, layout)
+    assert payload["investigation"] is None and payload["comparison"] is None
+    assert len(payload["maps"]) == 5 and len(payload["errors"]) == 2
+
+
+def test_baseline_map_history_reads_edits_since_the_earlier_report():
+    class History:
+        base_url = "https://moyomap.example"
+
+        def map_history(self, map_id, *, since=None):
+            return {"changes": [{"id": "e1"}], "truncated": False, "asked": (map_id, since)}
+
+    baseline = {"generated_at": "2026-06-01T00:00:00Z", "companion_maps": {"investigation": {"map_id": "m9"}}}
+    out = cb.baseline_map_history(History(), baseline)
+    assert out["mapId"] == "m9" and out["changes"] == [{"id": "e1"}] and out["since"].startswith("2026-06")
+    assert cb.baseline_map_history(History(), {}) is None
 
 
 def test_builder_marks_partial_when_budget_runs_out():
     report, layout = _fixture_scan()
-    client = FakeClient(report, stuck_jobs={"job1"})  # first theme expansion never finishes
+    client = FakeClient(report, stuck_jobs={"job2"})  # job1 is the comparison; first theme expansion never finishes
     payload = _builder(client, clock_step=100.0, phase_b_budget=250, phase_c_budget=250).build(report, layout)
     theme = payload["maps"][3]
     assert theme["status"] == "partial"
@@ -489,8 +540,8 @@ def test_idempotency_n_changes_with_the_scan():
     changed = json.loads(json.dumps(report))
     changed["findings_all"][0]["claim"] = "A different claim"
     _builder(b).build(changed, layout)
-    key_a = [c[2] for c in a.calls if c[0] == "create"][0]
-    key_b = [c[2] for c in b.calls if c[0] == "create"][0]
+    key_a = [c[2] for c in a.calls if c[0] == "create"][1]
+    key_b = [c[2] for c in b.calls if c[0] == "create"][1]
     assert key_a != key_b and key_a.startswith("model-")
 
 
@@ -585,7 +636,7 @@ def test_companion_step_builds_uploads_and_marks(tmp_path, monkeypatch):
         f"{prefix}/report_data.json",
         f"{prefix}/tree_layout.json",
     ]
-    assert marks and len(marks[0]["companionMaps"]) == 5
+    assert marks and len(marks[0]["companionMaps"]) == 6
     # A rebuild reuses the file and calls nothing.
     again = FakeClient(report)
     assert cloud_worker.run_companion_step(

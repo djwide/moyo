@@ -54,7 +54,11 @@ Every report answers three questions on top of the exposure findings:
   `CitationCheck`.
 - **What changed?** With `drift.baseline` (the worker sets it from the order's
   `driftBaselineFolder`), `pipeline/drift.py` compares against an earlier
-  `report_data.json`.
+  `report_data.json`, and `pipeline/longitudinal.py` builds a **Change Report**
+  (`change-report.pdf`, `changes.json`): new claims, claims with more support,
+  claims disproved or corrected, changes in what the models generate, changes
+  in exposure by model and language, and outstanding investigations. Human
+  edits come from the live map's history.
 
 The PDF (`report.pdf`, `basis-report.pdf`) adds three sections with numbered
 exhibits: **Knowledge Map** (the MoyoMap tree from `tree_layout.json`: a theme
@@ -88,6 +92,18 @@ theme holds most findings, findings are regrouped into themes and subthemes
 (`prompts/organize_themes.md`, else investigation areas). The Knowledge Map
 shows a theme table with counts on the three dimensions, open questions, and a
 link to the matching companion map or `render.moyomap_url`.
+
+Live links (`pipeline/live_links.py`): when the companion maps include the full
+investigation map, the one-pager, the cover, and every page footer carry its
+link and QR code, and claims link to the same claim on the live map. Without
+one, `render.moyomap_url` is used if set; otherwise no link or QR is printed.
+
+One definition per number (`pipeline/counts.py`): use these helpers for any
+count, percentage, "majority" wording, or claim reference. Before any PDF is
+written, `pipeline/consistency.py` recounts the figures shown in the text,
+charts, and tables and stops the build if they disagree or if an internal claim
+id (`C0001`) is printed instead of the inventory id (`CL001`). Rebuilds with
+`--keep-content` or `--keep-graphics` only warn.
 
 Optional sections, chosen per customer (`sections.addons` in config,
 `--sections` on the CLI, `addonSections` on an order):
@@ -137,7 +153,7 @@ reports/build/<run-id>/
 │   └── screenshots/          # optional raster only
 └── output/
     ├── report.pdf            # Exposure Snapshot: full (abridged) assessment
-    ├── one-page.pdf          # Exposure Snapshot: one-pager (no hyperlinks)
+    ├── one-page.pdf          # Exposure Snapshot: one-pager (live map link + QR)
     ├── basis-report.pdf      # Basis Report (comprehensive) — only when built
     ├── alert-email.txt       # short sales/alert email (plain)
     ├── alert-email.html
@@ -160,6 +176,9 @@ synthesize → graphics → render`), selected with `--report`:
   exposure chain, and exploitation implications. Remediation is optional
   (off by default; see below).
 - `--report both` builds both.
+- **Change Report** (`--report changes --baseline <earlier report_data.json>`)
+  — `change-report.pdf` + `changes.json` only. With `--baseline`, the other
+  choices build it as well.
 
 ```bash
 # Comprehensive Basis Report from an exploration.md

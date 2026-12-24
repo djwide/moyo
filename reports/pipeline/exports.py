@@ -37,14 +37,15 @@ def write_client_exports(content: dict[str, Any], output_dir: Path) -> dict[str,
             [
                 "id", "claim", "significance", "evidence", "evidence_note", "agreement",
                 "models", "theme", "area", "produced", "citation_check", "source_refs",
-                "verification_action",
+                "contested", "verification_action", "map_claim", "map_url",
             ],
             [
                 [
                     row.get("id"), row.get("claim"), row.get("significance"), row.get("evidence"),
                     row.get("evidence_note"), row.get("agreement"), row.get("models"), row.get("theme"),
                     row.get("area"), row.get("knowledge"), row.get("citation_check"),
-                    " ".join(row.get("source_refs") or []), row.get("action"),
+                    " ".join(row.get("source_refs") or []), "yes" if row.get("contested") else "",
+                    row.get("action"), (row.get("live") or {}).get("number"), (row.get("live") or {}).get("href"),
                 ]
                 for row in inventory
             ],

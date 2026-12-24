@@ -176,6 +176,23 @@ class MoyoMapClient:
     def second_opinions(self, map_id: str) -> dict[str, Any]:
         return self.request("GET", f"maps/{_seg(map_id)}/second-opinions")
 
+    def start_compare(
+        self, map_id: str, other_ids: list[str], *, order_id: str, n: int | str, models: list[str] | None = None
+    ) -> dict[str, Any]:
+        body: dict[str, Any] = {"maps": list(other_ids), "kind": "model" if models else "content"}
+        if models:
+            body["models"] = list(models)
+        return self.request(
+            "POST", f"maps/{_seg(map_id)}/compare", body, idem_key=idempotency_key(order_id, "compare", n)
+        )
+
+    def get_compare(self, compare_id: str) -> dict[str, Any]:
+        return self.request("GET", f"compares/{_seg(compare_id)}")
+
+    def map_history(self, map_id: str, *, since: str | None = None) -> dict[str, Any]:
+        query = f"?since={urllib.parse.quote(since, safe='')}" if since else ""
+        return self.request("GET", f"maps/{_seg(map_id)}/history{query}")
+
     def get_map(self, map_id: str) -> dict[str, Any]:
         return self.request("GET", f"maps/{_seg(map_id)}")
 

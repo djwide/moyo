@@ -10,18 +10,18 @@
   <div class="check-summary">
     <div class="check-summary__lead">
       <span class="check-summary__value">{{ cc.supported_pct }}%</span>
-      <span class="check-summary__label">of checked citations fully support their claim</span>
-      <span class="check-summary__sub">{{ cc.checked }} checks performed{% if cc.claims %} on {{ cc.claims }} findings{% endif %}</span>
+      <span class="check-summary__label">of judged citations fully support their claim ({{ cc.supported }} of {{ cc.judged }})</span>
+      <span class="check-summary__sub">{{ cc.checked }} citations checked{% if cc.claims %} on {{ cc.claims }} findings{% endif %}{% if cc.unjudged %}; {{ cc.unjudged }} could not be read{% endif %}</span>
     </div>
     <table class="data-table check-table">
       <colgroup><col style="width: 48%" /><col style="width: 14%" /><col style="width: 38%" /></colgroup>
-      <thead><tr><th>Result</th><th class="num">Checks</th><th class="check-table__bar-head">Share</th></tr></thead>
+      <thead><tr><th>Result</th><th class="num">Checks</th><th class="check-table__bar-head">Share of judged</th></tr></thead>
       <tbody>
         {% for row in cc.rows if row.count or row.key in ('supported', 'partial', 'unsupported') %}
         <tr class="check-table__row--{{ row.key }}">
           <td><span class="fact-badge fact-badge--{{ row.key }}">{{ row.label | replace(' (not judged)', '') }}</span></td>
           <td class="num">{{ row.count }}</td>
-          <td class="check-table__bar"><span class="ladder-bar"><span class="ladder-bar__fill ladder-bar__fill--{{ row.key }}" style="width: {{ row.pct }}%"></span></span><span class="ladder-bar__pct">{{ row.pct }}%</span></td>
+          <td class="check-table__bar">{% if row.pct is none %}<span class="muted">not in the percentages</span>{% else %}<span class="ladder-bar"><span class="ladder-bar__fill ladder-bar__fill--{{ row.key }}" style="width: {{ row.pct }}%"></span></span><span class="ladder-bar__pct">{{ row.pct }}%</span>{% endif %}</td>
         </tr>
         {% endfor %}
         <tr class="check-table__human">
@@ -57,7 +57,7 @@
       {% endfor %}
     </tbody>
   </table>
-  <p class="section-note">{{ ev.source_cited }} findings ({{ ev.source_cited_pct }}%) name a source URL. Naming a source is not support: a finding stays Unchecked until its source is opened and judged.</p>
+  <p class="section-note">{{ ev.source_cited }} findings ({{ ev.source_cited_pct }}%) name a source URL. Naming a source is not support: a finding stays Unchecked until its source is opened and judged.{% if ev.contested %} {{ ev.contested }} finding{{ 's are' if ev.contested != 1 else ' is' }} also contested between models. Contested is a separate flag: those findings are counted in the rows above.{% endif %}</p>
   {% endif %}
 
   {% if ev.sources %}

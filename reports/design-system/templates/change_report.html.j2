@@ -1,0 +1,92 @@
+{% from "components/macros.j2" import section_head %}
+{% macro claim_rows(rows, empty) %}
+  {% if rows %}
+  <table class="data-table change-table">
+    <colgroup><col style="width: 10%" /><col style="width: 58%" /><col style="width: 32%" /></colgroup>
+    <thead><tr><th>ID</th><th>Claim</th><th>Status</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      <tr>
+        <td class="mono">{{ r.id or '—' }}</td>
+        <td>{{ r.claim }}{% if r.before %}<span class="change-before">Before: {{ r.before }}</span>{% endif %}
+          {% if r.live and r.live.href %}<a class="map-claim" href="{{ r.live.href }}">live map</a>{% endif %}
+          {% if r.url %} <a class="map-claim" href="{{ r.url }}">new source</a>{% endif %}</td>
+        <td>{% if r.kind %}<strong>{{ r.kind }}.</strong> {% endif %}{{ r.note }}{% if r.significance %}<span class="change-meta">{{ r.significance }} significance · {{ r.evidence }} · {{ r.agreement }} models{% if r.models %} ({{ r.models }}){% endif %}</span>{% endif %}{% if r.action %}<span class="change-action">{{ r.action }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="section-note">{{ empty }}</p>{% endif %}
+{% endmacro %}
+{% macro more(sec) %}{% if sec.count > sec.rows | length %}<p class="section-note">{{ sec.rows | length }} of {{ sec.count }} shown, most significant first. The full list is in changes.json.</p>{% endif %}{% endmacro %}
+{% macro num(v) %}{% if v is none %}<span class="muted">—</span>{% else %}{{ v }}{% endif %}{% endmacro %}
+{% macro delta(v) %}{% if v is none %}<span class="muted">—</span>{% elif v > 0 %}+{{ v }}{% elif v < 0 %}−{{ -v }}{% else %}0{% endif %}{% endmacro %}
+{% macro exposure(rows, head) %}
+  <table class="data-table">
+    <thead><tr><th>{{ head }}</th><th class="num">Findings before</th><th class="num">Now</th><th class="num">Change</th><th class="num">High sig. before</th><th class="num">Now</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td>{{ r.name }}{% if r.note %} <span class="muted">{{ r.note }}</span>{% endif %}</td><td class="num">{{ num(r.before) }}</td><td class="num">{{ num(r.after) }}</td><td class="num">{{ delta(r.change) }}</td><td class="num">{{ num(r.high_before) }}</td><td class="num">{{ num(r.high_after) }}</td></tr>{% endfor %}</tbody>
+  </table>
+{% endmacro %}
+{% set ch = changes %}
+{% set live = content.live or {} %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>MOYO Change Report · {{ content.meta.topic }}</title>
+  <link rel="icon" href="{{ favicon_uri }}" />
+  <link rel="stylesheet" href="{{ css_href }}" />
+</head>
+<body>
+  {% include "components/live_footer.j2" %}
+  <section class="change-first">
+    <p class="cover-kicker">Change report</p>
+    <h1>{{ content.meta.display_topic or content.meta.topic }}</h1>
+    <p class="change-dates">{{ ch.since or 'Earlier assessment' }} to {{ ch.until or content.meta.report_date }}</p>
+    <p class="cmp-line">{{ ch.takeaway }}</p>
+    {% if live.href %}
+    <a class="change-live" href="{{ live.href }}">{% if live.qr %}<span class="cover-live__qr">{{ live.qr | safe }}</span>{% endif %}<span><strong>{{ live.label }}</strong><span>{{ live.detail }}</span><span>{{ live.display }}</span></span></a>
+    {% endif %}
+    <table class="data-table">
+      <thead><tr><th>Figure</th><th class="num">Before</th><th class="num">Now</th><th class="num">Change</th></tr></thead>
+      <tbody>{% for r in ch.figures %}<tr><td>{{ r.label }}</td><td class="num">{{ r.before }}</td><td class="num">{{ r.after }}</td><td class="num">{{ delta(r.change) }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <h3>Read this first</h3>
+    <ul class="cmp-extra">{% for c in ch.caveats %}<li>{{ c }}</li>{% endfor %}</ul>
+  </section>
+
+  <section class="page"><h2>1. New claims ({{ ch.new.count }})</h2>
+    <p class="section-note">Returned now and not in the earlier assessment. New to the models' answers, which is not the same as a new event.</p>
+    {{ claim_rows(ch.new.rows, "No new claim was returned.") }}{{ more(ch.new) }}
+  </section>
+  <section class="change-section"><h2>2. Claims with more supporting evidence ({{ ch.strengthened.count }})</h2>
+    {{ claim_rows(ch.strengthened.rows, "No retained claim gained a source or a better source check.") }}{{ more(ch.strengthened) }}
+  </section>
+  <section class="change-section"><h2>3. Claims disproved or corrected ({{ ch.disproved.count }})</h2>
+    <p class="section-note">Only claims that failed a source check, became disputed, or were edited by a reviewer. A failed check means the cited source does not carry the claim; the claim could still be true.{% if not ch.history_available %} Reviewer edits were not available for the earlier report's map.{% endif %}</p>
+    {{ claim_rows(ch.disproved.rows, "No claim was disproved, newly disputed, or corrected.") }}{{ more(ch.disproved) }}
+  </section>
+  <section class="change-section"><h2>4. Changes in what the models generate</h2>
+    <table class="data-table">
+      <thead><tr><th>Model</th><th class="num">New claims</th><th class="num">Stated again</th><th class="num">No longer returned</th><th class="num">Picked up from others</th><th class="num">Dropped, others kept</th></tr></thead>
+      <tbody>{% for r in ch.generation.by_model %}<tr><td>{{ r.name }}</td><td class="num">{{ r.new }}</td><td class="num">{{ r.retained }}</td><td class="num">{{ r.dropped }}</td><td class="num">{{ r.joined }}</td><td class="num">{{ r.left }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <p class="section-note">A claim several models state counts once for each, so these columns do not add up to the totals.</p>
+    {% if ch.generation.reworded.rows %}
+    <h3>Same claim, different figures or polarity ({{ ch.generation.reworded.count }})</h3>
+    {{ claim_rows(ch.generation.reworded.rows, "") }}
+    {% endif %}
+    <h3>No longer returned ({{ ch.generation.dropped.count }})</h3>
+    <p class="section-note">The models stopped stating these. That does not show they are false.</p>
+    {{ claim_rows(ch.generation.dropped.rows, "Every earlier claim was returned again.") }}{{ more(ch.generation.dropped) }}
+  </section>
+  <section class="change-section"><h2>5. Changes in exposure by model and language</h2>
+    {{ exposure(ch.exposure.models, "Model") }}
+    {{ exposure(ch.exposure.languages, "Prompting language") }}
+  </section>
+  <section class="change-section"><h2>6. Outstanding investigations ({{ ch.outstanding.count }})</h2>
+    <p class="section-note">High-significance claims without a fully supporting source. Those open since the earlier assessment come first.</p>
+    {{ claim_rows(ch.outstanding.rows, "No high-significance claim is open.") }}{{ more(ch.outstanding) }}
+  </section>
+</body>
+</html>

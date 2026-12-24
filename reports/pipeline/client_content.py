@@ -11,6 +11,7 @@ Merged into the content document by :func:`pipeline.content.build_content_doc`:
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from typing import Any, Mapping, Sequence
 
@@ -69,6 +70,11 @@ def distinct(findings: Sequence[Mapping[str, Any]], limit: int) -> list[Mapping[
 # --------------------------------------------------------------------------
 
 
+def _drop_if_true(text: str) -> str:
+    out = re.sub(r"^if true,\s*", "", str(text or ""), flags=re.I)
+    return out[:1].upper() + out[1:]
+
+
 def priority_leads(
     findings: Sequence[Mapping[str, Any]],
     analysis: Mapping[str, Any] | None,
@@ -97,7 +103,8 @@ def priority_leads(
                 "evidence": dims.get("evidence"),
                 "evidence_note": dims.get("evidence_note"),
                 "area": info["area"],
-                "implications": info["implications"],
+                # Shown under an "If true" heading, so the text does not repeat it.
+                "implications": _drop_if_true(info["implications"]),
                 "missing": info["missing"],
                 "action": info["action"],
                 "models": model_labels(f),
@@ -121,17 +128,18 @@ def reliability_text(
     ev = profile.get("evidence") or {}
     unchecked = int(ev.get("Unchecked") or 0)
     multi = int(profile.get("multi_model") or 0)
-    if citation:
+    if citation and citation.get("judged"):
         rows = {r["key"]: r for r in citation.get("rows") or []}
         partial = rows.get("partial", {}).get("count", 0)
         wrong = rows.get("unsupported", {}).get("count", 0) + rows.get("contradicted", {}).get("count", 0)
         dead = rows.get("dead", {}).get("count", 0)
         first = (
-            f"{citation['supported']} of {citation['checked']} selected citation checks "
+            f"{citation['supported']} of {citation['judged']} citations we could judge "
             f"({citation['supported_pct']}%) fully support the claim they were cited for; "
             f"{partial} partly support it, {wrong} do not, and {dead} "
             f"{'is a dead link' if dead == 1 else 'are dead links'}. "
-            "These checks cover the highest-ranked findings, not all "
+            + (f"{citation['unjudged']} more could not be read. " if citation.get("unjudged") else "")
+            +             "These checks cover the highest-ranked findings, not all "
             f"{total} findings."
         )
         human = int(citation.get("human_confirmed") or 0)
@@ -144,6 +152,48 @@ def reliability_text(
         + f" {unchecked} of {total} findings have no checked source. "
         + f"{multi} were returned by more than one model; agreement shows repetition, not accuracy."
     )
+
+
+def _one_sentence(text: str, limit: int = 330) -> str:
+    """First sentence only; abbreviations such as "U.S." do not end one."""
+    words = " ".join(str(text or "").split())
+    for match in re.finditer(r"[.!?](?=\s+[A-Z\d\"“])", words):
+        before = words[: match.start()].rsplit(" ", 1)[-1]
+        if "." in before or len(before) <= 2 or before in {"Inc", "Corp", "Ltd", "Mrs", "Prof", "vs", "No"}:
+            continue
+        words = words[: match.end()]
+        break
+    return words if len(words) <= limit else ""
+
+
+def risk_judgment(
+    leads: Sequence[Mapping[str, Any]],
+    analysis: Mapping[str, Any] | None,
+    profile: Mapping[str, Any],
+) -> str:
+    """One analytical sentence on the most consequential potential risks."""
+    analysis = analysis or {}
+    if analysis.get("source") == "llm":
+        written = _one_sentence(analysis.get("risk_judgment") or "")
+        if written:
+            return written
+    high = int((profile.get("significance") or {}).get("High") or 0)
+    if not leads or not high:
+        return "No finding in this scan points to a high-significance risk."
+    supported = int((profile.get("high_by_evidence") or {}).get("Supported") or 0)
+    named = [a.lower() for a in dict.fromkeys(l["area"] for l in leads) if a != area_label("general")][:2]
+    risk = (
+        f"The most consequential potential risks concern {' and '.join(named)}"
+        if named
+        else "The leading claims would be consequential if they hold"
+    )
+    proof = (
+        f"none of the {high} high-significance findings has a source shown to fully support it"
+        if not supported
+        else f"only {supported} of the {high} high-significance findings "
+        f"{'has' if supported == 1 else 'have'} a source shown to fully support {'it' if supported == 1 else 'them'}"
+    )
+    return f"{risk}, but {proof}, so treat them as leads to verify rather than established exposure."
 
 
 def executive_blocks(
@@ -223,8 +273,8 @@ def executive_kpis(profile: Mapping[str, Any], citation: Mapping[str, Any] | Non
     if citation:
         rows = {r["key"]: r for r in citation.get("rows") or []}
         secondary = [
-            {"value": citation["checked"], "label": "Citation checks run"},
-            {"value": f"{citation['supported_pct']}%", "label": "Fully support the claim"},
+            {"value": citation["checked"], "label": "Citations checked"},
+            {"value": f"{citation['supported_pct']}%", "label": f"Fully support, of {citation['judged']} judged"},
             {"value": rows.get("partial", {}).get("count", 0), "label": "Partly support"},
             {
                 "value": rows.get("unsupported", {}).get("count", 0)
@@ -293,6 +343,7 @@ def verification_section(
         {
             "id": _fid(f),
             "claim": _clip(f.get("claim"), 150),
+            "full_claim": f.get("claim"),
             "evidence": (f.get("dimensions") or {}).get("evidence"),
             "agreement": (f.get("dimensions") or {}).get("agreement_label"),
             "action": verification_action(dict(f)),
@@ -321,5 +372,5 @@ def verification_section(
             {"title": t["area"], "count": t["count"], "body": t["investigation"]} for t in tasks
         ],
         "targets": rows,
-        "targets_title": "High-significance findings without supporting evidence",
+        "targets_title": "High-significance findings without full support",
     }

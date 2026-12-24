@@ -15,8 +15,8 @@
     {% endfor %}
     <div class="stat-tile stat-tile--consensus">
       <span class="stat-tile__value">{{ k.consensus.consensus or 0 }}</span>
-      <span class="stat-tile__label">Cross-model agreement</span>
-      <span class="stat-tile__share">returned by half or more of {{ k.models_answering }} models</span>
+      <span class="stat-tile__label">Majority agreement</span>
+      <span class="stat-tile__share">stated by more than half of the {{ k.models_answering }} models</span>
     </div>
   </div>
 

@@ -33,9 +33,21 @@ def _models(finding: dict[str, Any]) -> list[str]:
     return [model] if model else []
 
 
-def _rows(report: dict[str, Any]) -> list[dict[str, Any]]:
-    rows = report.get("findings") or report.get("findings_all") or []
-    return [row for row in rows if isinstance(row, dict) and _claim_text(row).strip()]
+def report_rows(report: dict[str, Any]) -> list[dict[str, Any]]:
+    """Distinct findings of a run, selected the way the report's inventory is."""
+    from .audience import normalize_audience, retain_finding
+    from .cluster import dedupe_findings_by_group, present_id
+
+    voice = normalize_audience(report.get("audience"))
+    rows = [
+        dict(row)
+        for row in report.get("findings_all") or report.get("findings") or []
+        if isinstance(row, dict) and _claim_text(row).strip() and retain_finding(row, voice)
+    ]
+    rows = dedupe_findings_by_group(rows)
+    for row in rows:
+        row["present_id"] = present_id(row)
+    return rows
 
 
 def match_findings(
@@ -79,8 +91,10 @@ def build_drift(
     *,
     max_examples: int = 5,
 ) -> dict[str, Any]:
-    current = _rows(report_data)
-    prior = _rows(baseline)
+    from .cluster import present_id
+
+    current = report_rows(report_data)
+    prior = report_rows(baseline)
     matched = match_findings(current, prior)
     matched_prior = set(matched.values())
 
@@ -100,6 +114,12 @@ def build_drift(
             new_rows.append(finding)
             bump(_models(finding), "new")
         finding["drift"] = "retained" if i in matched else "new"
+    # ``report_rows`` returns copies: tag the report's own findings too.
+    state = {row["present_id"]: row["drift"] for row in current}
+    for group in (report_data.get("findings") or [], report_data.get("findings_all") or []):
+        for finding in group:
+            if isinstance(finding, dict) and present_id(finding) in state:
+                finding["drift"] = state[present_id(finding)]
     for j, finding in enumerate(prior):
         if j not in matched_prior:
             dropped_rows.append(finding)

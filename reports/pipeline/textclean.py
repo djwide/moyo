@@ -76,9 +76,13 @@ def strip_markdown(text: Any) -> str:
     return joined.strip()
 
 
+# Inline citation markers some models append: ``[[10]](https://…)``.
+_CITE_MARK_RE = re.compile(r"\s*\[\[\d+\]\]\(\S*?\)?(?=\s|$|\[)")
+
+
 def plain_text(text: Any) -> str:
     """Single-line plain prose — for table cells, headings, and metadata."""
-    flat = strip_markdown(text).replace("\n", " ")
+    flat = strip_markdown(_CITE_MARK_RE.sub("", str(text or ""))).replace("\n", " ")
     return _WS_RE.sub(" ", flat).strip()
 
 

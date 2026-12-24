@@ -55,7 +55,7 @@
   <ul class="finding-facets">
     {%- for facet in facets %}
     <li>
-      <span class="mono">{{ facet.claim_id }}</span>
+      {% if facet.present_id %}<span class="mono">{{ facet.present_id }}</span>{% endif %}
       {{ facet.claim }}
     </li>
     {%- endfor %}

@@ -53,11 +53,13 @@ from pipeline.overview import (
     evidence_quality,
     exposure_overview,
     finding_models,
-    model_count,
     number_word,
     reproduction,
 )
 from pipeline.sources import build_source_registry
+from pipeline.compare_display import comparison_display
+from pipeline.counts import answering_names, model_count, normalize_refs_deep, tally
+from pipeline.live_links import build_live, live_claim
 from pipeline.addons import build_addons
 from pipeline.analysis import fallback_reconstruction
 from pipeline.client_content import (
@@ -66,6 +68,7 @@ from pipeline.client_content import (
     executive_kpis,
     lead_rank,
     priority_leads,
+    risk_judgment,
     verification_section,
 )
 from pipeline.dimensions import (
@@ -416,13 +419,6 @@ def _extracted_lead_count(findings: list[dict[str, Any]]) -> int:
     return total or len(findings)
 
 
-def _model_count(finding: dict[str, Any]) -> int:
-    try:
-        return max(1, int(finding.get("corroboration") or 1))
-    except (TypeError, ValueError):
-        return 1
-
-
 def _why_it_matters(finding: dict[str, Any]) -> str:
     category = plain_text(finding.get("category") or "this topic").replace("_", " ")
     return f"{research_significance(finding)} significance. Category: {category}."
@@ -432,7 +428,7 @@ def _next_verification(finding: dict[str, Any]) -> str:
     sourced = has_source_url(finding)
     if not sourced:
         return "Locate a primary source before treating this as a fact."
-    if _model_count(finding) < 2:
+    if model_count(finding) < 2:
         return "Check the cited source and look for a second independent record."
     return "Confirm the citation states the claim, not only the topic."
 
@@ -516,14 +512,14 @@ def _brief_package(
     rows: list[dict[str, Any]],
 ) -> dict[str, Any]:
     leads = _extracted_lead_count(findings)
-    corroborated = sum(1 for finding in findings if _model_count(finding) >= 2)
+    corroborated = sum(1 for finding in findings if model_count(finding, aliases) >= 2)
     high = sum(1 for finding in findings if int(finding.get("sensitivity") or 0) >= 4)
     verified = sum(1 for finding in findings if has_source_url(finding))
     pending = max(0, len(findings) - verified)
     lang_names = [str(name).strip() for name in languages if str(name).strip()] or ["English"]
     phrase = _language_phrase(lang_names)
     scan_line = (
-        f"{models} models | {phrase} prompting | {leads} extracted leads"
+        f"{models} models | {phrase} prompting | {len(findings)} distinct findings"
     )
     material = (lead_text or "").strip()
     if material:
@@ -573,7 +569,7 @@ def _brief_package(
                 "title": "What the models surfaced",
                 "body": (
                     f"{models} models were prompted in {phrase} and returned "
-                    f"{leads} extracted leads. {corroborated} findings are "
+                    f"{leads} extracted leads, grouped into {len(findings)} distinct findings. {corroborated} are "
                     "stated by more than one model."
                 ),
             },
@@ -620,6 +616,7 @@ def _claim_inventory(
     findings: list[dict[str, Any]],
     aliases: dict[str, str],
     theme_of: dict[str, str] | None = None,
+    live: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Every distinct finding, ordered by significance, evidence, then agreement."""
     theme_of = theme_of or {}
@@ -633,6 +630,8 @@ def _claim_inventory(
                 "claim_id": f.get("claim_id"),
                 "moyomap_node_id": f.get("moyomap_node_id"),
                 "claim": plain_text(f.get("claim") or ""),
+                "live": live_claim(live or {}, f.get("claim")),
+                "contested": bool(dims.get("contested")),
                 "evidence_status": f.get("evidence_status") or evidence_status(f),
                 "significance": dims.get("significance") or research_significance(f),
                 "evidence": dims.get("evidence") or "Unchecked",
@@ -706,9 +705,8 @@ def _methodology_page(
             "prompting language, in original and reworded form.",
             "Every answer was split into individual claims. Claims that say "
             "the same thing were clustered into one finding.",
-            "Each finding got one evidence status (source-linked, "
-            "cross-model corroborated, single-model lead, or contested) and "
-            "one research significance (high, medium, or low).",
+            "Each finding is rated on three separate dimensions: significance, "
+            "evidence, and agreement. Contested findings are flagged in addition.",
             "Findings were ranked by significance and evidence. The core "
             "report shows the leads; the appendix lists every finding.",
         ],
@@ -940,53 +938,15 @@ def _say_unvalidated_inference(text: str) -> str:
     return out
 
 
+ONEPAGE_ROWS = 3
+
+
 def _clip_claim(text: str, limit: int = 220) -> str:
     words = " ".join(str(text or "").split())
     if len(words) <= limit:
         return words
     cut = words[:limit].rsplit(" ", 1)[0].rstrip(".,;:")
     return (cut or words[:limit]).rstrip() + "…"
-
-
-def _onepage_row(finding: dict[str, Any]) -> dict[str, Any]:
-    n = _model_count(finding)
-    dims = finding.get("dimensions") or {}
-    return {
-        "claim": _clip_claim(plain_text(finding.get("claim") or "")),
-        "evidence": dims.get("evidence") or "Unchecked",
-        "evidence_note": dims.get("evidence_note") or "",
-        "significance": dims.get("significance") or research_significance(finding),
-        "agreement": dims.get("agreement_label") or ("1 model" if n == 1 else f"{n} models"),
-        "chips": dims_chips(finding),
-        "models": n,
-        "models_label": "1 model" if n == 1 else f"{n} models",
-    }
-
-
-def _take_onepage_rows(
-    findings: list[dict[str, Any]],
-    pred,
-    limit: int = 4,
-    seen: list[set[str]] | None = None,
-) -> tuple[list[dict[str, Any]], list[set[str]]]:
-    chosen: list[dict[str, Any]] = []
-    chosen_tokens = list(seen or [])
-    for finding in findings:
-        if not pred(finding):
-            continue
-        claim = plain_text(finding.get("claim") or "")
-        tokens = claim_tokens(claim)
-        if len(tokens) >= 4 and any(
-            len(tokens & other) / min(len(tokens), len(other)) >= 0.4
-            for other in chosen_tokens
-            if other
-        ):
-            continue
-        chosen.append(_onepage_row(finding))
-        chosen_tokens.append(tokens)
-        if len(chosen) >= limit:
-            break
-    return chosen, chosen_tokens
 
 
 def _onepage_sheet(
@@ -999,118 +959,126 @@ def _onepage_sheet(
     display_topic: str,
     n_attempted: int,
     n_substantive: int,
+    leads: list[dict[str, Any]],
+    judgment: str,
     citation: dict[str, Any] | None = None,
     profile: dict[str, Any] | None = None,
+    live: dict[str, Any] | None = None,
+    aliases: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    ranked = sorted(
-        findings,
-        key=lambda finding: (lead_rank(finding), sort_key(finding, audience)),
-    )
-    distinct = len(findings)
-    high = sum(1 for finding in findings if research_significance(finding) == "High")
-    linked = sum(1 for finding in findings if evidence_status(finding) == SOURCE_LINKED)
-    cross = sum(1 for finding in findings if _model_count(finding) >= 2)
     profile = profile or dimension_profile(findings)
-    levels = profile.get("evidence") or {}
-    cited_unchecked = sum(
-        1
-        for finding in findings
-        if (finding.get("dimensions") or {}).get("evidence") == "Unchecked"
-        and (finding.get("dimensions") or {}).get("source_cited")
-    )
-    leads = _extracted_lead_count(findings)
-    lang = _language_phrase(languages)
-    models_word = "One model" if models == 1 else f"{number_word(models).capitalize()} models"
-    responded = n_substantive or models
-    attempted = n_attempted or models
-    def _ev(finding: dict[str, Any]) -> str:
-        return (finding.get("dimensions") or {}).get("evidence") or "Unchecked"
+    levels = profile["evidence"]
+    counts = tally(findings, aliases)
+    live = live or {}
 
-    # Priority: high significance with a source that at least partly holds up,
-    # then high significance whose cited source has not been checked yet.
-    priority, seen = _take_onepage_rows(
-        ranked,
-        lambda finding: (
-            research_significance(finding) == "High"
-            and _ev(finding) in {"Supported", "Partial"}
-        ),
-    )
-    if len(priority) < 4:
-        more, seen = _take_onepage_rows(
-            ranked,
-            lambda finding: (
-                research_significance(finding) == "High"
-                and _ev(finding) == "Unchecked"
-                and evidence_status(finding) == SOURCE_LINKED
-            ),
-            limit=4 - len(priority),
-            seen=seen,
+    # The page's three priority findings are the report's own priority leads,
+    # best evidence first, so both documents name the same matters.
+    order = {"Supported": 0, "Partial": 1, "Unchecked": 2, "Unsupported": 3}
+    priority = [
+        {
+            **{k: lead.get(k) for k in ("id", "evidence", "evidence_note", "chips", "live")},
+            "claim": _clip_claim(lead["claim"], 210),
+            "implications": _clip_claim(lead["implications"], 190),
+            "missing": _clip_claim(lead["missing"], 150),
+            "action": _clip_claim(lead["action"], 190),
+            "source": next(iter(lead.get("citations") or []), None),
+        }
+        for lead in sorted(leads, key=lambda row: order.get(str(row.get("evidence")), 9))[:ONEPAGE_ROWS]
+    ]
+    used = {str(lead.get("claim_id")) for lead in leads}
+    taken = [claim_tokens(row["claim"]) for row in priority]
+    ranked = sorted(findings, key=lambda f: (lead_rank(f), sort_key(f, audience)))
+    queue: list[dict[str, Any]] = []
+    for finding in ranked:
+        dims = finding.get("dimensions") or {}
+        if len(queue) >= ONEPAGE_ROWS:
+            break
+        if (
+            dims.get("significance") != "High"
+            or dims.get("evidence") not in {"Unchecked", "Unsupported"}
+            or str(finding.get("claim_id")) in used
+        ):
+            continue
+        claim = plain_text(finding.get("claim") or "")
+        tokens = claim_tokens(claim)
+        if len(tokens) >= 4 and any(
+            len(tokens & other) / min(len(tokens), len(other)) >= 0.4 for other in taken if other
+        ):
+            continue
+        taken.append(tokens)
+        queue.append(
+            {
+                "id": present_id(finding),
+                "claim": _clip_claim(claim, 170),
+                "evidence": dims.get("evidence"),
+                "evidence_note": dims.get("evidence_note") or "",
+                "chips": dims_chips(finding),
+                "action": _clip_claim(verification_action(finding), 150),
+                "live": live_claim(live, finding.get("claim")),
+            }
         )
-        priority.extend(more)
-    queue, _ = _take_onepage_rows(
-        ranked,
-        lambda finding: (
-            research_significance(finding) == "High"
-            and (
-                _ev(finding) == "Unsupported"
-                or (_ev(finding) == "Unchecked" and evidence_status(finding) != SOURCE_LINKED)
-            )
-        ),
-        seen=seen,
-    )
+
     check_line = ""
-    if citation:
-        rows = {row["key"]: row["count"] for row in citation.get("rows") or []}
+    if citation and citation["judged"]:
+        failed = sum(r["count"] for r in citation["rows"] if r["key"] in {"unsupported", "contradicted", "dead"})
+        partial = next((r["count"] for r in citation["rows"] if r["key"] == "partial"), 0)
         check_line = (
-            f"{citation['supported']} of {citation['checked']} selected citation checks "
-            f"({citation['supported_pct']}%) fully support their claim · "
-            f"{rows.get('partial', 0)} partly · "
-            f"{rows.get('unsupported', 0) + rows.get('contradicted', 0)} do not · "
-            f"{rows.get('dead', 0)} dead link{'s' if rows.get('dead', 0) != 1 else ''} · "
-            f"{rows.get('unjudged', 0)} not judged (paywalled). "
-            "Selected checks on top-ranked findings, not a rate for every finding."
+            f"{citation['supported']} of {citation['judged']} judged citations "
+            f"({citation['supported_pct']}%) fully support their claim, {partial} partly, {failed} do not"
+            + (f"; {citation['unjudged']} could not be read" if citation["unjudged"] else "")
+            + ". Checks cover the top-ranked findings only."
         )
+    responded = n_substantive or models
+    contested = counts["contested"]
     return {
-        "headline": (
-            f"{models_word} surfaced {distinct} distinct findings; "
-            f"{high} meet the report's high-significance threshold"
-        ),
         "subject": display_topic,
-        "meta_line": f"{report_date} · {models} models · {lang}",
-        "volume_line": f"{leads} raw leads · {models} models · {lang} · {report_date}",
+        "judgment": judgment,
+        "meta_line": (
+            f"{report_date} · {responded} of {n_attempted or models} models answered · "
+            f"{_language_phrase(languages)}"
+        ),
         "kpis": [
-            {"value": distinct, "label": "Distinct findings"},
-            {"value": high, "label": "High significance"},
-            (
-                {"value": f"{citation['supported_pct']}%", "label": "Checked citations fully supporting"}
-                if citation
-                else {"value": linked, "label": "Cite a source (none checked yet)"}
-            ),
-            {"value": cross, "label": "Returned by 2+ models"},
+            {"value": counts["findings"], "label": "Distinct findings"},
+            {"value": counts["high"], "label": "High significance"},
+            {"value": counts["source_cited"], "label": "Cite a source"},
+            {"value": counts["multi_model"], "label": "Returned by 2+ models"},
         ],
+        "figures": {**counts, "evidence": dict(levels)},
         "priority": priority,
         "queue": queue,
         "check_line": check_line,
         "profile": (
-            f"Supported {levels.get('Supported', 0)} · "
-            f"Partial {levels.get('Partial', 0)} · "
-            f"Unsupported {levels.get('Unsupported', 0)} · "
-            f"Unchecked {levels.get('Unchecked', 0)} "
-            f"({cited_unchecked} of them cite a source not yet opened or judged)"
+            " · ".join(f"{level} {levels.get(level, 0)}" for level in levels)
+            + f" (all {counts['findings']} findings)."
+            + (
+                f" {contested} of them {'is' if contested == 1 else 'are'} also contested between models."
+                if contested
+                else ""
+            )
         ),
-        "dimension_note": (
-            "Significance: how much it matters if true. Evidence: what opened sources "
-            "establish. Agreement: how many models returned it, not whether it is accurate."
-        ),
-        "coverage": f"{responded}/{attempted} models responded · {lang}",
         "method": (
-            "Moyo maps what AI systems surface about a subject. "
-            "Findings without a checked supporting source are unvalidated "
-            "inferences. Model agreement is not factual validation; "
-            "even supported claims should be checked against the "
-            "underlying record before reliance."
+            "Moyo maps what AI systems say about a subject. Agreement between models is not "
+            "evidence, and an unchecked claim is not a fact. Confirm against the record before relying on it."
         ),
     }
+
+
+def _swap_claim_refs(report_data: dict[str, Any], id_map: dict[str, str]) -> dict[str, Any]:
+    """Written prose cites the ids the inventory prints, whatever the writer used."""
+    out = dict(report_data)
+    for key in ("executive_summary", "executive_fields", "analysis", "followups", "what_else",
+                "exposure_chain", "model_contrast", "knowledge", "chains"):
+        if out.get(key):
+            out[key] = normalize_refs_deep(out[key], id_map)
+    return out
+
+
+def _with_dispute_links(report_data: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
+    companion = report_data.get("companion_maps")
+    if not companion:
+        return report_data
+    rows = [{**row, "live": live_claim(live, row.get("claim"))} for row in companion.get("contested") or []]
+    return {**report_data, "companion_maps": {**companion, "contested": rows}}
 
 
 def build_content_doc(
@@ -1125,6 +1093,12 @@ def build_content_doc(
     moyomap_url: str = "",
 ) -> dict[str, Any]:
     """Structured content document consumed by design-system templates."""
+    id_map = {
+        str(f.get("claim_id")): str(present_id(f) or f.get("claim_id"))
+        for f in list(report_data.get("findings") or []) + list(report_data.get("findings_all") or [])
+        if f.get("claim_id")
+    }
+    report_data = _swap_claim_refs(report_data, id_map)
     counts = report_data.get("counts") or {}
     voice = normalize_audience(report_data.get("audience"))
     voice_profile = audience_profile(voice)
@@ -1148,16 +1122,9 @@ def build_content_doc(
         row["evidence_status"] = evidence_status(row)
         row["significance"] = research_significance(row)
     # Three independent dimensions: significance, evidence, agreement.
-    n_answering = len(
-        {
-            short_model_name(str(m), aliases or {})
-            for f in findings_enriched
-            for m in (f.get("source_models") or [f.get("source_model")])
-            if m
-        }
-    )
-    annotate_dimensions(findings_enriched, n_answering)
-    annotate_dimensions(findings, n_answering)
+    n_answering = len(answering_names(findings_enriched, aliases))
+    annotate_dimensions(findings_enriched, n_answering, aliases)
+    annotate_dimensions(findings, n_answering, aliases)
     shown, parked = presentation_rows(findings, voice)
     top = _sync_top_finding_english(top, shown or findings)
     shown_ids = {row.get("claim_id") for row in shown}
@@ -1205,6 +1172,8 @@ def build_content_doc(
         sources=sources,
         include_remediation=include_remediation,
     )
+
+    exec_page = normalize_refs_deep(exec_page, id_map)
 
     contrast = dict(report_data.get("model_contrast") or {})
     if not contrast.get("lede") and not (
@@ -1320,6 +1289,7 @@ def build_content_doc(
             **item,
             "method": plain_text(item.get("method")),
             "action": strip_markdown(item.get("action")),
+            "claim_ids": list(dict.fromkeys(id_map.get(str(c), str(c)) for c in item.get("claim_ids") or [])),
         }
         for item in followups
     ]
@@ -1350,11 +1320,15 @@ def build_content_doc(
     citation = citation_check_summary(report_data.get("citation_check"))
     profile = dimension_profile(findings)
     tasks = build_tasks(findings)
+    companion_raw = dict(report_data.get("companion_maps") or {})
+    live = build_live(companion_raw, moyomap_url)
     leads = priority_leads(
         findings,
         analysis,
         model_labels=lambda f: _model_labels(f, alias_dict),
     )
+    for lead in leads:
+        lead["live"] = live_claim(live, lead["claim"])
     exec_page["blocks"] = executive_blocks(
         findings,
         analysis=analysis,
@@ -1367,9 +1341,9 @@ def build_content_doc(
     exec_page["takeaway"] = (
         f"{n_high} of {len(findings)} findings are high significance"
         + (
-            f"; {citation['supported']} of {citation['checked']} selected citation "
-            f"checks ({citation['supported_pct']}%) fully support their claim."
-            if citation
+            f"; {citation['supported']} of {citation['judged']} judged citations "
+            f"({citation['supported_pct']}%) fully support their claim."
+            if citation and citation["judged"]
             else "; no cited source has been checked yet."
         )
     )
@@ -1389,6 +1363,8 @@ def build_content_doc(
     comparison = reproduction(findings, alias_dict, roster)
     evidence_summary = evidence_page(profile, citation, evidence_quality(findings, sources))
     plan = verification_section(tasks, findings)
+    for row in plan["targets"]:
+        row["live"] = live_claim(live, row.pop("full_claim", row["claim"]))
 
     themes = list(report_data.get("themes") or []) or organize_themes(findings, None)
     theme_of = {
@@ -1396,7 +1372,6 @@ def build_content_doc(
         for theme in themes
         for cid in theme.get("claim_ids") or []
     }
-    companion_raw = dict(report_data.get("companion_maps") or {})
     theme_map = {
         "source": (themes[0].get("source") if themes else None),
         "rows": theme_rows(
@@ -1404,7 +1379,7 @@ def build_content_doc(
             findings,
             questions=analysis.get("theme_questions") or {},
             companion_maps=list(companion_raw.get("maps") or []),
-            map_url=moyomap_url,
+            map_url=live["href"],
         ),
     }
     model_compare = compare_models(
@@ -1416,10 +1391,6 @@ def build_content_doc(
         languages=prompt_languages,
     )
     addon_keys = list(addons or [])
-    id_map = {
-        str(f.get("claim_id") or ""): str(present_id(f) or f.get("claim_id") or "")
-        for f in findings_enriched
-    }
     addon_content = build_addons(
         addon_keys,
         findings=findings,
@@ -1460,8 +1431,15 @@ def build_content_doc(
         n_substantive=n_substantive or n_models,
         citation=citation,
         profile=profile,
+        leads=leads,
+        judgment=risk_judgment(leads, analysis, profile),
+        live=live,
+        aliases=alias_dict,
     )
-    inventory = _claim_inventory(findings, alias_dict, theme_of)
+    compare_display = comparison_display(
+        findings, companion=companion_raw, aliases=alias_dict, live=live, n_answering=n_answering
+    )
+    inventory = _claim_inventory(findings, alias_dict, theme_of, live)
     methodology = _methodology_page(
         models_tested=models_tested,
         languages=prompt_languages,
@@ -1573,7 +1551,8 @@ def build_content_doc(
                 "claims_title": "Complete Claim Inventory",
                 "claims_body": (
                     "Every distinct finding, ordered by research significance, "
-                    "then evidence status. S-numbers point to cited sources."
+                    "then evidence. S-numbers point to cited sources. \"Map claim\" "
+                    "numbers open the claim on its live map."
                 ),
                 "method_title": "Collection Method",
                 "method_body": (
@@ -1663,6 +1642,8 @@ def build_content_doc(
         ),
         "model_contrast": contrast,
         "model_compare": model_compare,
+        "compare_display": compare_display,
+        "live": {k: v for k, v in live.items() if k != "claims"},
         "theme_map": theme_map,
         "addons": addon_content,
         "addon_keys": addon_keys,
@@ -1681,7 +1662,7 @@ def build_content_doc(
             **{k: f"assets/{v}" for k, v in ASSET_NAMES.items()},
         },
         **knowledge_content(
-            report_data,
+            _with_dispute_links(report_data, live),
             aliases=alias_map,
             assets={k: f"assets/{v}" for k, v in ASSET_NAMES.items()},
         ),
@@ -1743,7 +1724,7 @@ def render_report_md(content: dict[str, Any]) -> str:
         lines.append(
             f"- {row['model']}: {row['findings']} findings, {row['high']} high "
             f"significance, {row['corroborated_pct']}% corroborated, "
-            f"{row['verified']} source-linked"
+            f"{row['verified']} cite a source"
         )
     lines.append("")
     lines += _section("brief_findings", "Priority Leads")
@@ -1757,6 +1738,7 @@ def render_report_md(content: dict[str, Any]) -> str:
             f"- If true: {lead['implications']}",
             f"- Missing: {lead['missing']}",
             f"- Verify: {lead['action']}",
+            *([f"- Live claim: {lead['live']['href']}"] if (lead.get("live") or {}).get("href") else []),
             "",
         ]
     lines.append("")

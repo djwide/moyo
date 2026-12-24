@@ -2106,6 +2106,10 @@ def collect_artifacts(work: Path, run_dir: Path, product: str) -> dict[str, Path
         "one-page.html": output / "one-page.html",
         "basis-report.pdf": output / "basis-report.pdf",
         "basis-report.html": output / "basis-report.html",
+        "change-report.pdf": output / "change-report.pdf",
+        "change-report.html": output / "change-report.html",
+        "changes.json": output / "changes.json",
+        "baseline_report_data.json": run_dir / "baseline_report_data.json",
         "report_data.json": run_dir / "report_data.json",
         "tree_layout.json": run_dir / "tree_layout.json",
         "companion_maps.json": run_dir / "companion_maps.json",
@@ -2425,6 +2429,7 @@ def run_companion_step(
     from moyo.companion_build import (
         COMPANION_FILE,
         CompanionBuilder,
+        baseline_map_history,
         companion_skip_reason,
         order_companion_maps,
         write_companion_maps,
@@ -2487,6 +2492,14 @@ def run_companion_step(
             retrieval_models=list(spec.retrieval_models or []),
         )
         payload = builder.build(report_data, tree_layout)
+        baseline_path = (cfg.get("drift") or {}).get("baseline")
+        if baseline_path:
+            # Reviewer edits on the earlier report's map feed the change report.
+            try:
+                baseline = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
+                payload["baselineHistory"] = baseline_map_history(client, baseline)
+            except Exception as exc:
+                logger.warning("baseline map history unavailable: %s", exc)
         path = write_companion_maps(run_dir, payload)
         ctx.mark({"companionMaps": order_companion_maps(payload)})
         progress(
@@ -2672,6 +2685,7 @@ def _run_one_prompt_logged(
 REBUILD_STAGE_FILES = (
     "report.md",
     "report.yaml",
+    "baseline_report_data.json",
     "report_data.json",
     "tree_layout.json",
     "companion_maps.json",

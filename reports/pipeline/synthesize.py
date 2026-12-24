@@ -163,7 +163,7 @@ def _knowledge_digest(report_data: dict[str, Any]) -> dict[str, Any]:
         "known_from_memory": (profile.get("modes") or {}).get("recalled", 0),
         "found_by_web_search": (profile.get("modes") or {}).get("retrieved", 0),
         "inferred": (profile.get("modes") or {}).get("inferred", 0),
-        "consensus_findings": (profile.get("consensus") or {}).get("consensus", 0),
+        "majority_agreement_findings": (profile.get("consensus") or {}).get("consensus", 0),
         "models_answering": profile.get("models_answering", 0),
         "probes_used": bool(profile.get("probes_used")),
         "top_inferences": [
@@ -174,15 +174,17 @@ def _knowledge_digest(report_data: dict[str, Any]) -> dict[str, Any]:
 
 
 def _citation_digest(report_data: dict[str, Any]) -> dict[str, Any]:
+    from .counts import citation_rate
+
     summary = report_data.get("citation_check") or {}
     if not summary.get("checked"):
         return {}
     return {
         "checked": summary.get("checked"),
+        "supported_of_judged": citation_rate(summary.get("totals") or {})["label"],
         "totals": summary.get("totals"),
-        "accuracy": summary.get("accuracy"),
         "by_model": [
-            {"model": row.get("model"), "accuracy": row.get("accuracy"), "checked": row.get("checked")}
+            {"model": row.get("model"), "supported_of_judged": citation_rate(row)["label"]}
             for row in summary.get("by_model") or []
         ],
         "failed_claim_ids": [
@@ -221,6 +223,7 @@ def synthesize(
     dry_run: bool = False,
 ) -> dict[str, Any]:
     """Enrich report_data with executive_summary and followups."""
+    from .counts import tally
     from .provenance import presentation_rows, provenance_label, slim_finding
 
     audience = report_data.get("audience")
@@ -236,7 +239,7 @@ def synthesize(
     )
     summary_payload = {
         "topic": report_data.get("topic"),
-        "counts": report_data.get("counts"),
+        "figures": tally(raw_findings),
         "top_finding": report_data.get("top_finding"),
         "findings": [slim_finding(row) for row in sourced[:12]],
         "unverified_findings": [slim_finding(row) for row in unverified[:12]],

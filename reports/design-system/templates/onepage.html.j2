@@ -1,4 +1,3 @@
-{% from "components/macros.j2" import severity_badge, language_badge %}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -9,8 +8,9 @@
   <link rel="stylesheet" href="{{ css_href }}" />
 </head>
 <body>
-  {# PDF snapshot: no hyperlinks — CTAs are plain text only. #}
+  {# Links go only to the live investigation and cited sources (checked in build_report). #}
   {% set sheet = content.onepage if content.onepage is defined and content.onepage else {} %}
+  {% set live = content.live if content.live is defined and content.live else {} %}
   <article class="onepage">
     <header class="brand-bar">
       <div class="brand-bar__slot brand-bar__slot--left">
@@ -26,16 +26,25 @@
     </header>
 
     <div class="snap-masthead">
-      <p class="eyebrow">AI Exposure Assessment</p>
-      <h1 class="headline">{{ sheet.headline or content.meta.headline or content.meta.topic }}</h1>
-      <p class="subject">{{ sheet.subject or content.meta.display_topic or content.meta.topic }}</p>
-      {% if sheet.meta_line %}
-      <p class="models-line">{{ sheet.meta_line }}</p>
-      {% else %}
-      <p class="models-line">{{ content.meta.report_date }}{% if content.meta.models_tested %} · {{ content.meta.models_tested | join(' · ') }}{% endif %}</p>
-      {% endif %}
-      {% if sheet.volume_line %}
-      <p class="volume-line">{{ sheet.volume_line }}</p>
+      <div class="snap-masthead__text">
+        <p class="eyebrow">AI Exposure Assessment</p>
+        <h1 class="headline">{{ sheet.subject or content.meta.display_topic or content.meta.topic }}</h1>
+        {% if sheet.meta_line %}
+        <p class="models-line">{{ sheet.meta_line }}</p>
+        {% else %}
+        <p class="models-line">{{ content.meta.report_date }}{% if content.meta.models_tested %} · {{ content.meta.models_tested | join(' · ') }}{% endif %}</p>
+        {% endif %}
+        {% if sheet.judgment %}<p class="snap-judgment">{{ sheet.judgment }}</p>{% endif %}
+      </div>
+      {% if live.href %}
+      <a class="snap-live" href="{{ live.href }}">
+        {% if live.qr %}<span class="snap-live__qr">{{ live.qr | safe }}</span>{% endif %}
+        <span class="snap-live__text">
+          <span class="snap-live__label">{{ live.label }}</span>
+          <span class="snap-live__detail">{{ live.detail }}</span>
+          <span class="snap-live__url">{{ live.display }}</span>
+        </span>
+      </a>
       {% endif %}
     </div>
 
@@ -43,72 +52,57 @@
     <div class="metrics">
       {% for item in sheet.kpis %}
       <div class="metric">
-        <div class="value">{{ item.value | format_int }}</div>
-        <div class="label">{{ item.label }}</div>
+        <span class="value">{{ item.value | format_int }}</span>
+        <span class="label">{{ item.label }}</span>
       </div>
       {% endfor %}
     </div>
     {% endif %}
 
-    {% if sheet.check_line %}
-    <p class="snap-checks"><strong>Citation checks.</strong> {{ sheet.check_line }}</p>
-    {% endif %}
-
     <div class="snap-split">
-      <section class="snap-split__col">
+      <section class="snap-split__col snap-split__col--priority">
         <h2>Priority findings</h2>
-        <ul class="finding-rows">
+        <ol class="finding-rows">
           {% for f in sheet.priority or [] %}
           <li>
-            <p class="chips">
-              <span class="chip chip--sig">{{ f.significance }} significance</span>
-              <span class="chip chip--ev chip--ev-{{ f.evidence | lower }}">Evidence: {{ f.evidence }}</span>
-              <span class="chip chip--models">{{ f.agreement }} models</span>
-            </p>
+            <p class="chips"><span class="mono">{{ f.id }}</span>{% for c in f.chips %}<span class="chip chip--{{ c.dim }} chip--{{ c.value | lower | replace(' ', '-') }}">{{ c.label }}: {{ c.value }}{% if c.dim == 'agreement' %} models{% endif %}</span>{% endfor %}</p>
             <p class="row-claim">{{ f.claim }}</p>
+            <dl class="row-facts">
+              <div><dt>If true</dt><dd>{{ f.implications }}</dd></div>
+              <div><dt>Evidence missing</dt><dd>{{ f.missing }}</dd></div>
+              <div class="row-facts__do"><dt>Verify</dt><dd>{{ f.action }}</dd></div>
+            </dl>
+            {% if f.live.href or f.source %}
+            <p class="row-links">
+              {% if f.live.href %}<a href="{{ f.live.href }}">Open this claim on the live map</a>{% endif %}
+              {% if f.source %}{% if f.live.href %} · {% endif %}<a href="{{ f.source.url }}">Cited source: {{ f.source.label | clip(60) }}</a>{% endif %}
+            </p>
+            {% endif %}
           </li>
           {% else %}
-          <li class="empty">No high-significance finding has a checked or cited source yet.</li>
+          <li class="empty">No high-significance finding was returned.</li>
           {% endfor %}
-        </ul>
+        </ol>
       </section>
       <section class="snap-split__col snap-split__col--queue">
         <h2>Research queue</h2>
         <ul class="finding-rows">
           {% for f in sheet.queue or [] %}
           <li>
-            <p class="chips">
-              <span class="chip chip--sig">{{ f.significance }} significance</span>
-              <span class="chip chip--ev chip--ev-{{ f.evidence | lower }}">Evidence: {{ f.evidence }}</span>
-              <span class="chip chip--models">{{ f.agreement }} models</span>
-            </p>
+            <p class="chips"><span class="mono">{{ f.id }}</span>{% for c in f.chips if c.dim != 'significance' %}<span class="chip chip--{{ c.dim }} chip--{{ c.value | lower | replace(' ', '-') }}">{{ c.label }}: {{ c.value }}{% if c.dim == 'agreement' %} models{% endif %}</span>{% endfor %}</p>
             <p class="row-claim">{{ f.claim }}</p>
+            <p class="row-next"><strong>Next:</strong> {{ f.action }}{% if f.live.href %} <a href="{{ f.live.href }}">Open this claim on the live map</a>{% endif %}</p>
           </li>
           {% else %}
-          <li class="empty">No high-significance findings are still unvalidated inferences.</li>
+          <li class="empty">No other high-significance finding is waiting for evidence.</li>
           {% endfor %}
         </ul>
       </section>
     </div>
 
     <footer class="snap-foot">
-      <div class="snap-foot__col">
-        <h2>Evidence profile</h2>
-        <p>{{ sheet.profile }}</p>
-        {% if sheet.dimension_note %}<p class="foot-models">{{ sheet.dimension_note }}</p>{% endif %}
-      </div>
-      <div class="snap-foot__col">
-        <h2>Coverage</h2>
-        <p>{{ sheet.coverage }}</p>
-        {% if content.meta.models_tested %}
-        <p class="foot-models">{{ content.meta.models_tested | join(' · ') }}</p>
-        {% endif %}
-      </div>
-      <div class="snap-foot__col">
-        <h2>Important limitation</h2>
-        <p>Unvalidated inferences are not factual validation.</p>
-      </div>
-      <p class="method-note">{{ sheet.method }}</p>
+      <p><strong>Evidence.</strong> {{ sheet.profile }}{% if sheet.check_line %} <strong>Citation checks.</strong> {{ sheet.check_line }}{% endif %}</p>
+      <p>{{ sheet.method }}</p>
     </footer>
   </article>
 </body>

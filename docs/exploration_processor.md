@@ -174,6 +174,10 @@ The render stage builds one of two products, chosen with `--report`:
 | `snapshot` (default) | `one-page.pdf` + `report.pdf` | **Exposure Snapshot** — shareable one-pager + abridged assessment |
 | `basis` | `basis-report.pdf` | **Basis Report** — comprehensive assessment |
 | `both` | all of the above | |
+| `changes` | `change-report.pdf` + `changes.json` | **Change Report** — needs `--baseline <earlier report_data.json>`; the other choices also build it when a baseline is given |
+
+The build stops before writing PDFs if the figures in the text, charts, and
+tables disagree (`reports/pipeline/consistency.py`).
 
 The **Basis Report** reuses the same run artifacts (no re-extraction) and adds:
 full findings with evidence, a complete prioritized exposure inventory,

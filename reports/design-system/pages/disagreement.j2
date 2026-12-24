@@ -10,7 +10,7 @@
   <h3>Most disputed claims</h3>
   {% for row in dg.contested %}
   <article class="dispute-row">
-    <p class="dispute-row__claim">{{ row.claim }}</p>
+    <p class="dispute-row__claim">{{ row.claim }}{% if row.live and row.live.href %} <a class="map-claim" href="{{ row.live.href }}">live map</a>{% endif %}</p>
     <p class="dispute-row__who">
       <span class="dispute-row__label">Stated by</span> {{ row.stated_by | join(', ') if row.stated_by else 'one model' }}
       {% if row.disputed_by %}<span class="dispute-row__sep">·</span>
@@ -55,7 +55,7 @@
 
   {% if dg.maps %}
   <h3>Companion maps</h3>
-  <p class="section-lede">Each map is a MoyoMap built from this scan. The links open the live, unlisted maps with every claim, citation, and second opinion.</p>
+  <p class="section-lede">Each map is a MoyoMap built from this scan. The links open the live, unlisted maps with every claim, citation, and second opinion. Anyone with a link can open them.</p>
   <table class="data-table dispute-maps">
     <thead><tr><th>Map</th><th>Kind</th><th class="num">Claims</th><th class="num">Reviews</th><th>Link</th></tr></thead>
     <tbody>

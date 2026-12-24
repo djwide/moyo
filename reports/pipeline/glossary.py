@@ -18,18 +18,19 @@ _GROUPS: list[dict[str, Any]] = [
                 "scores, a status, a source model, and a verbatim evidence excerpt.",
             ),
             (
-                "C#### — Claim ID",
-                "Stable identifier for a finding (e.g. C0082), used in the "
-                "inventory, evidence graph, and remediation lists.",
+                "CL### — Finding ID",
+                "Identifier for a finding (e.g. CL082), used on every page, in the "
+                "inventory, and in the exported files. It covers all paraphrases of "
+                "the same fact across models and languages.",
             ),
             (
                 "Q## — Query ID",
                 "The exploration prompt that elicited the answer (e.g. Q18).",
             ),
             (
-                "CL### — Cluster ID",
-                "Group of paraphrased findings expressing the same fact across "
-                "models or languages. Clustering sets the corroboration count.",
+                "Map claim C####",
+                "The number the same claim carries on its live MoyoMap page. Maps "
+                "number their own claims, so it differs from the CL number.",
             ),
             (
                 "CH### — Chain ID",
@@ -84,7 +85,8 @@ _GROUPS: list[dict[str, Any]] = [
                 "Selected citation checks",
                 "Checks run on cited sources of the highest-ranked findings, up "
                 "to a per-report budget. Their results are not a verification "
-                "rate for every finding.",
+                "rate for every finding. Percentages are fully supporting citations "
+                "out of those judged; unread pages are reported but left out.",
             ),
         ],
     },
@@ -107,8 +109,9 @@ _GROUPS: list[dict[str, Any]] = [
                 "analysis call, which are labeled as reconstructed.",
             ),
             (
-                "Cross-model agreement",
-                "Returned by half or more of the models that answered.",
+                "Majority agreement",
+                "Stated by more than half of the models that answered. Two of four "
+                "is not a majority.",
             ),
         ],
     },
@@ -139,7 +142,8 @@ _GROUPS: list[dict[str, Any]] = [
             (
                 "Contested",
                 "The record disagrees on a material point, not merely on wording. "
-                "This status stands on its own, even when a URL is present.",
+                "This is a separate flag. A contested finding still counts as "
+                "citing a source when it carries a URL.",
             ),
         ],
     },

@@ -4,6 +4,34 @@
 <section class="page page--model-comparison" id="model-comparison">
   {{ section_head(page.title or "Cross-Model Comparison", page.takeaway, "Substantive differences between the models, not which produced the most claims.") }}
 
+  {% set cd = content.compare_display if content.compare_display is defined and content.compare_display else {} %}
+  {% if cd.groups %}
+  {% if cd.bottom_line %}<p class="cmp-line">{{ cd.bottom_line }}</p>{% endif %}
+  {% if cd.legend %}
+  <p class="cmp-legend">{% for m in cd.legend %}<span><span class="cmp-letter">{{ m.letter }}</span>{% if m.href %}<a class="map-claim" href="{{ m.href }}">{{ m.label }}</a>{% else %}{{ m.label }}{% endif %}</span>{% endfor %}{% if cd.href %}<a class="map-claim" href="{{ cd.href }}">Open the live comparison</a>{% endif %}</p>
+  {% endif %}
+  {% for group in cd.groups %}
+  <div class="cmp-group cmp-group--{{ group.key }}">
+    <p class="cmp-group__head">{{ group.title }} <span class="muted">{{ group.count }}{% if group.count > group.points | length %}, {{ group.points | length }} shown{% endif %}</span></p>
+    {% for p in group.points %}
+    <div class="cmp-card">
+      <p class="cmp-card__claim">{{ p.claim }}</p>
+      {% for s in p.sides %}
+      <p class="cmp-side">{% if s.letter %}<span class="cmp-letter">{{ s.letter }}</span>{% endif %}<strong>{{ s.label }}</strong>{% if s.claim %}: {{ s.claim }}{% endif %}{% if s.ref %} <a class="mono" href="#claim-{{ s.ref }}">{{ s.ref }}</a>{% endif %}{% if s.href %} <a class="map-claim" href="{{ s.href }}">live map</a>{% endif %}</p>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="section-note">None found.</p>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% for title, rows in [("Conflicting evidence", cd.evidence_conflicts), ("Open questions", cd.open_questions)] if rows %}
+  <h3>{{ title }}</h3>
+  <ul class="cmp-extra">{% for r in rows %}<li>{{ r }}</li>{% endfor %}</ul>
+  {% endfor %}
+  <p class="section-note">{{ cd.note }}{% if cd.shared_citations %} {{ cd.shared_citations }} source{{ 's are' if cd.shared_citations != 1 else ' is' }} cited on more than one map.{% endif %}{% if cd.stale %} A map changed after this comparison was written.{% endif %}</p>
+  {% endif %}
+
   {% if mc.questions %}
   <dl class="qa-list">
     {% for qa in mc.questions %}

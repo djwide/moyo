@@ -37,7 +37,7 @@
     <div class="chain-subhead">Model outputs</div>
     {% for o in c.corroborating_outputs %}
     <div class="corroboration-item">
-      <div class="corroboration-item__source">{{ o.source }} · <span class="mono">{{ o.claim_id }}</span></div>
+      <div class="corroboration-item__source">{{ o.source }}{% if o.present_id %} · <span class="mono">{{ o.present_id }}</span>{% endif %}</div>
       <p class="corroboration-item__claim">{{ o.claim | link_cites }}</p>
       {% if o.excerpt %}
       <div class="corroboration-item__excerpt">{{ o.excerpt | md }}{% if o.start_line %}<div class="corroboration-item__lines">lines {{ o.start_line }}–{{ o.end_line or o.start_line }}</div>{% endif %}</div>

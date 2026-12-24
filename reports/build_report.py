@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import sys
 import tempfile
@@ -135,6 +136,45 @@ def _merge_collection_issues(report_data: dict, run_dir: Path) -> list[dict]:
     return issues
 
 
+BASELINE_FILE = "baseline_report_data.json"
+
+
+def load_baseline(cfg: dict, run_dir: Path) -> dict | None:
+    """The earlier assessment to compare with. Kept in the run dir for rebuilds."""
+    configured = str((cfg.get("drift") or {}).get("baseline") or "")
+    path = Path(configured) if configured else run_dir / BASELINE_FILE
+    if not path.is_absolute():
+        path = run_dir / path
+    if not path.is_file():
+        return None
+    try:
+        baseline = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"  warn: baseline unreadable ({exc}); no change report", file=sys.stderr)
+        return None
+    if not isinstance(baseline, dict) or not (baseline.get("findings") or baseline.get("findings_all")):
+        return None
+    kept = run_dir / BASELINE_FILE
+    if path.resolve() != kept.resolve():
+        shutil.copy2(path, kept)
+    return baseline
+
+
+def check_onepage_links(html: str, content: dict) -> None:
+    """The one-pager links only to the live investigation and cited sources."""
+    from html import unescape
+
+    sheet = content.get("onepage") or {}
+    allowed = {str((content.get("live") or {}).get("href") or "")}
+    for row in list(sheet.get("priority") or []) + list(sheet.get("queue") or []):
+        allowed.add(str((row.get("live") or {}).get("href") or ""))
+        allowed.add(str((row.get("source") or {}).get("url") or ""))
+    allowed.discard("")
+    for href in re.findall(r"<a\b[^>]*?href=\"([^\"]*)\"", html, flags=re.I):
+        if unescape(href) not in allowed:
+            raise SystemExit(f"one-page template links somewhere unexpected: {unescape(href)}")
+
+
 def render_pdfs(
     report_data: dict,
     graphics: dict[str, str],
@@ -160,7 +200,7 @@ def render_pdfs(
 
     Content (``report.md`` / ``report.yaml``) and SVG assets are written under
     the run directory; presentation comes from the shared design system.
-    The one-pager PDF contains no hyperlinks. The alert email may include a CTA URL.
+    The one-pager links only to the live investigation and cited sources. The alert email may include a CTA URL.
 
     When ``keep_graphics`` is true, existing ``assets/*.svg`` are not overwritten
     (edit charts by hand, then rebuild PDF only).
@@ -181,6 +221,9 @@ def render_pdfs(
 
     want_snapshot = report_type in ("snapshot", "both")
     want_basis = report_type in ("basis", "both")
+    baseline = load_baseline(cfg, run_dir)
+    if report_type == "changes" and baseline is None:
+        raise SystemExit("--report changes needs --baseline <earlier report_data.json>")
 
     render_cfg = cfg.get("render") or {}
     ds_root = _design_system_root(cfg)
@@ -219,6 +262,16 @@ def render_pdfs(
             render_cfg.get("moyomap_url") or report_data.get("moyomap_url") or ""
         ),
     )
+
+    from pipeline.consistency import ReportInconsistency, check_report
+
+    try:
+        check_report(content, graphics, (cfg.get("graphics") or {}).get("model_aliases") or {})
+    except ReportInconsistency as exc:
+        # Hand-edited text or charts are the editor's decision; say what differs.
+        if not (keep_content or keep_graphics):
+            raise
+        print(f"  warn: {exc}", file=sys.stderr)
 
     output_dir = run_dir / "output"
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -288,15 +341,42 @@ def render_pdfs(
             for snippet in residue:
                 print(f"    … {snippet}", file=sys.stderr)
 
-    onepage_html = report_html = basis_html = None
+    onepage_html = report_html = basis_html = change_html = None
+    if baseline is not None:
+        from pipeline.consistency import ReportInconsistency
+        from pipeline.live_links import build_live
+        from pipeline.longitudinal import build_changes, check_changes
+
+        aliases = (cfg.get("graphics") or {}).get("model_aliases") or {}
+        moyomap_url = str(render_cfg.get("moyomap_url") or report_data.get("moyomap_url") or "")
+        changes = build_changes(
+            report_data,
+            baseline,
+            aliases=aliases,
+            live=build_live(report_data.get("companion_maps"), moyomap_url),
+        )
+        problems = check_changes(changes, report_data.get("drift"))
+        if problems:
+            raise ReportInconsistency("The change report contradicts itself:\n  - " + "\n  - ".join(problems))
+        change_html = env.get_template("change_report.html.j2").render(
+            **common, changes=changes, css_href="css/report.css"
+        )
+        full = build_changes(
+            report_data,
+            baseline,
+            aliases=aliases,
+            live=build_live(report_data.get("companion_maps"), moyomap_url),
+            shown=100_000,
+        )
+        changes_path = output_dir / "changes.json"
+        changes_path.write_text(json.dumps(full, indent=2, ensure_ascii=False), encoding="utf-8")
+        outputs["changes_json"] = changes_path
     if want_snapshot:
         onepage_html = env.get_template("onepage.html.j2").render(
             **common,
             css_href="css/onepage.css",
         )
-        # Belt-and-suspenders: PDF snapshot must not ship clickable links
-        if "<a " in onepage_html.lower() or "<a>" in onepage_html.lower():
-            raise SystemExit("one-page template must not contain hyperlinks (<a>)")
+        check_onepage_links(onepage_html, content)
         report_html = env.get_template("report.html.j2").render(
             **common,
             css_href="css/report.css",
@@ -380,6 +460,13 @@ def render_pdfs(
                         f"  → Exposure Snapshot (model {dossier.get('model')}): {model_pdf}",
                         file=sys.stderr,
                     )
+
+        if change_html is not None:
+            change_pdf = output_dir / "change-report.pdf"
+            (tmp_dir / "change-report.html").write_text(change_html, encoding="utf-8")
+            HTML(filename=str(tmp_dir / "change-report.html"), base_url=base_url).write_pdf(str(change_pdf))
+            (output_dir / "change-report.html").write_text(change_html, encoding="utf-8")
+            outputs["changes"] = change_pdf
 
         if want_basis:
             basis_pdf = output_dir / "basis-report.pdf"
@@ -477,12 +564,13 @@ def apply_knowledge_and_drift(report_data: dict, cfg: dict, run_dir: Path) -> No
             web_search_models=list(knowledge_cfg.get("web_search_models") or []),
             probes_enabled=None if probes is None else bool(probes),
             unknown_without_signal=bool(knowledge_cfg.get("unknown_without_signal", False)),
+            aliases=(cfg.get("graphics") or {}).get("model_aliases") or {},
         )
         modes = profile.get("modes") or {}
         print(
             "  → knowledge: "
             + ", ".join(f"{k}={v}" for k, v in modes.items())
-            + f"; consensus={(profile.get('consensus') or {}).get('consensus', 0)}",
+            + f"; majority={(profile.get('consensus') or {}).get('consensus', 0)}",
             file=sys.stderr,
         )
     baseline_path = (cfg.get("drift") or {}).get("baseline")
@@ -655,12 +743,21 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument(
         "--report",
-        choices=["snapshot", "basis", "both"],
+        choices=["snapshot", "basis", "both", "changes"],
         default="snapshot",
         help=(
             "Which product to render: 'snapshot' = Exposure Snapshot "
             "(one-page + report), 'basis' = Basis Report (comprehensive), "
-            "'both'."
+            "'both', 'changes' = only the change report (needs --baseline)."
+        ),
+    )
+    ap.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help=(
+            "report_data.json of an earlier assessment of the same subject. "
+            "Adds change-report.pdf and changes.json, and fills the 'changes' section."
         ),
     )
     ap.add_argument(
@@ -770,6 +867,10 @@ def main(argv: list[str] | None = None) -> int:
         cfg["chunk"]["max_tokens"] = max(args.chunk_tokens, cfg["chunk"].get("max_tokens", 15000))
     if args.extract_workers:
         cfg.setdefault("extract", {})["workers"] = args.extract_workers
+    if args.baseline:
+        if not args.baseline.is_file():
+            raise SystemExit(f"--baseline not found: {args.baseline}")
+        cfg.setdefault("drift", {})["baseline"] = str(args.baseline.resolve())
     if args.headline:
         cfg.setdefault("render", {})["headline"] = args.headline
     if args.audience:
@@ -1122,6 +1223,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         report_data_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False), encoding="utf-8")
 
+    # The baseline can arrive after scoring; its change section must match it.
+    if want("graphics") or want("render"):
+        baseline = load_baseline(cfg, run_dir)
+        if baseline is not None:
+            from pipeline.drift import build_drift
+
+            build_drift(report_data, baseline)
+
     emit = list(graphics_cfg.get("emit") or [])
 
     if want("graphics"):
@@ -1204,10 +1313,11 @@ def main(argv: list[str] | None = None) -> int:
             "onepage": "Exposure Snapshot (one-page)",
             "report": "Exposure Snapshot (report)",
             "basis": "Basis Report",
+            "changes": "Change Report",
             "email_text": "alert email (text)",
             "email_html": "alert email (html)",
         }
-        for key in ("onepage", "report", "basis", "email_text", "email_html"):
+        for key in ("onepage", "report", "basis", "changes", "email_text", "email_html"):
             if key in outputs:
                 print(f"  → {label[key]}: {outputs[key]}", file=sys.stderr)
 

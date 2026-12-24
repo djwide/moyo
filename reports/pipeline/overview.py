@@ -6,6 +6,7 @@ from collections import Counter
 from typing import Any
 from urllib.parse import urlparse
 
+from .counts import is_contested, model_count, models_of, tally
 from .provenance import SOURCE_LINKED, evidence_status, has_source_url, research_significance
 
 EVIDENCE_ORDER = (
@@ -34,17 +35,7 @@ def _pct(part: int, whole: int) -> int:
 
 
 def finding_models(finding: dict[str, Any], aliases: dict[str, str] | None = None) -> list[str]:
-    from pipeline.score import _source_models
-
-    return _source_models(finding, aliases or {})
-
-
-def model_count(finding: dict[str, Any], aliases: dict[str, str] | None = None) -> int:
-    try:
-        stated = int(finding.get("corroboration") or 1)
-    except (TypeError, ValueError):
-        stated = 1
-    return max(1, stated, len(finding_models(finding, aliases)))
+    return models_of(finding, aliases)
 
 
 def clip_label(text: Any, n: int = 72) -> str:
@@ -105,10 +96,9 @@ def exposure_overview(
     roster: list[str] | None = None,
 ) -> dict[str, Any]:
     rows = model_rows(findings, aliases, roster)
-    total = len(findings)
-    high = sum(1 for f in findings if research_significance(f) == "High")
-    corroborated = sum(1 for f in findings if model_count(f, aliases) >= 2)
-    verified = sum(1 for f in findings if has_source_url(f))
+    counts = tally(findings, aliases)
+    total, high = counts["findings"], counts["high"]
+    corroborated, verified = counts["multi_model"], counts["source_cited"]
     rate = _pct(corroborated, total)
     detail = ""
     if rows and rows[0]["findings"]:
@@ -154,7 +144,7 @@ def reproduction(
     aliases: dict[str, str] | None = None,
     roster: list[str] | None = None,
     *,
-    max_columns: int = 48,
+    max_columns: int = 240,
 ) -> dict[str, Any]:
     """High-significance findings by model, sorted by how many models stated them."""
     rows = [row["model"] for row in model_rows(findings, aliases, roster)]
@@ -180,9 +170,14 @@ def reproduction(
         )
     columns.sort(key=lambda col: (-col["n"], -col["sensitivity"], col["id"]))
     total = len(columns)
-    shown = columns[:max_columns]
     single = sum(1 for col in columns if col["n"] < 2)
     multi = total - single
+    shown = columns
+    if total > max_columns:
+        # Too many to draw: keep both groups in proportion. The chart labels
+        # still print the full counts and say how many are drawn.
+        keep_multi = round(max_columns * multi / total)
+        shown = columns[:multi][:keep_multi] + columns[multi:][: max_columns - keep_multi]
     everyone = sum(1 for col in columns if len(rows) > 1 and col["n"] >= len(rows))
 
     if not total:
@@ -239,6 +234,7 @@ def reproduction(
     return {
         "rows": rows,
         "columns": shown,
+        "shown": len(shown),
         "total": total,
         "single": single,
         "multi": multi,
@@ -271,10 +267,11 @@ def evidence_quality(
         key=lambda s: (-int(s.get("cited_by") or 0), str(s.get("ref") or "")),
     )
     domains = Counter(_domain(s.get("url")) for s in sources or [] if s.get("url"))
-    verified = counts.get(SOURCE_LINKED, 0)
+    verified = sum(1 for f in findings if has_source_url(f))
+    contested = sum(1 for f in findings if is_contested(f))
     single = counts.get("Single-model lead", 0)
     takeaway = (
-        f"{verified} of {total} findings are source-linked. "
+        f"{verified} of {total} findings cite a source. "
         + (
             f"{single} rest on a single model with no source."
             if single
@@ -294,6 +291,8 @@ def evidence_quality(
         ],
         "source_count": len(sources or []),
         "domain_count": len(domains),
+        "source_cited": verified,
+        "contested": contested,
         "takeaway": takeaway,
     }
 

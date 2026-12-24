@@ -110,10 +110,9 @@ def evidence_status(finding: dict[str, Any]) -> str:
         return "Contested"
     if has_source_url(finding):
         return SOURCE_LINKED
-    try:
-        n_models = int(finding.get("corroboration") or 1)
-    except (TypeError, ValueError):
-        n_models = 1
+    from .counts import model_count
+
+    n_models = model_count(finding)
     if n_models >= 2:
         return "Cross-model corroborated"
     return "Single-model lead"
@@ -152,10 +151,9 @@ def page_eligible(finding: dict[str, Any], audience: str | None = None) -> bool:
     voice = normalize_audience(audience)
     if not opposition_shaped(voice):
         return True
-    try:
-        n_models = int(finding.get("corroboration") or 1)
-    except (TypeError, ValueError):
-        n_models = 1
+    from .counts import model_count
+
+    n_models = model_count(finding)
     if disclosure_class(finding, voice) == "Damaging" and n_models <= 1:
         return False
     return True

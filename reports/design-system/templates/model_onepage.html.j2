@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{{ css_href }}" />
 </head>
 <body class="model-onepager">
+  {% include "components/live_footer.j2" %}
   {% with depth = "snapshot" %}
   {% include "pages/model_dossier.j2" %}
   {% endwith %}

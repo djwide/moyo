@@ -1,0 +1,11 @@
+{# Page footer with the QR code. Must come first in <body> so it runs on every page. #}
+{% set live = content.live if content.live is defined and content.live else {} %}
+<div class="live-foot">
+  {% if live.href %}
+  <a class="live-foot__link" href="{{ live.href }}">
+    <span class="live-foot__text"><strong>{{ live.label }}</strong><span>{{ live.display | clip(56) }}</span></span>
+    {% if live.qr %}<span class="live-foot__qr">{{ live.qr | safe }}</span>{% endif %}
+  </a>
+  {% endif %}
+  <span class="live-foot__page"></span>
+</div>

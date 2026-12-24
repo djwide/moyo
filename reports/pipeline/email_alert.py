@@ -96,7 +96,7 @@ def build_alert_email(
         claim = plain_text(f.get("claim") or f.get("text"))
         cited = _cited_labels(f)
         bullets_txt.append(
-            f"- [{f.get('claim_id')}]{tip} {claim}{src}"
+            f"- [{f.get('present_id') or f.get('claim_id')}]{tip} {claim}{src}"
             + (f"\n  Cited: {cited}" if cited else "")
         )
 

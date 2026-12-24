@@ -10,6 +10,10 @@ Runs inline in the report worker after ``score`` and before ``synthesize``:
 * **Phase C, checks** (new API calls): cross-provider citation checks and
   second opinions on every map; bounded by a 15-minute budget.
 
+Two more things are built for links and comparison displays: one map of the
+whole scan (``investigation``, the "full interactive investigation" link) and
+one saved comparison of the model maps (``comparison``). Either can be missing.
+
 The result is ``companion_maps.json`` in the run dir (schema in the shared
 contract), read by ``reports/pipeline/companion_maps.py``.
 """
@@ -40,6 +44,7 @@ EXPAND_ACTION = "investigate"
 
 PHASE_B_BUDGET_SECONDS = 20 * 60
 PHASE_C_BUDGET_SECONDS = 15 * 60
+COMPARE_BUDGET_SECONDS = 5 * 60
 POLL_INTERVAL_SECONDS = 5.0
 
 MAX_MODEL_MAPS = 3
@@ -256,7 +261,25 @@ def _job_of(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def map_href(base_url: str, map_id: str) -> str:
-    return f"{base_url.rstrip('/')}/workspace?project={map_id}"
+    """Page for a link-shared map. Companion maps open without signing in."""
+    return f"{base_url.rstrip('/')}/maps/{map_id}"
+
+
+def absolute_href(base_url: str, href: Any) -> str:
+    """Site paths from the API as full links; other values are dropped."""
+    text = str(href or "").strip()
+    if text.startswith("/") and not text.startswith("//"):
+        return f"{base_url.rstrip('/')}{text}"
+    return text if text.startswith("https://") else ""
+
+
+def claim_link(base_url: str, map_url: str, claim: dict[str, Any]) -> tuple[str, str]:
+    """``(number, href)`` of one live claim. Older API replies carry neither."""
+    number = str(claim.get("number") or "")
+    href = absolute_href(base_url, claim.get("href"))
+    if not href and number and map_url:
+        href = f"{map_url}{'&' if '?' in map_url else '?'}claim={number}"
+    return number, href
 
 
 class CompanionBuilder:
@@ -271,6 +294,7 @@ class CompanionBuilder:
         progress: Callable[[str], None] | None = None,
         phase_b_budget: float = PHASE_B_BUDGET_SECONDS,
         phase_c_budget: float = PHASE_C_BUDGET_SECONDS,
+        compare_budget: float = COMPARE_BUDGET_SECONDS,
         poll_interval: float = POLL_INTERVAL_SECONDS,
         retrieval_models: list[str] | None = None,
     ):
@@ -282,6 +306,7 @@ class CompanionBuilder:
         self.progress = progress or (lambda msg: logger.info(msg))
         self.phase_b_budget = phase_b_budget
         self.phase_c_budget = phase_c_budget
+        self.compare_budget = compare_budget
         self.poll_interval = poll_interval
         self.errors: list[str] = []
         self.expand_models = expansion_models(list(retrieval_models or []))
@@ -341,10 +366,84 @@ class CompanionBuilder:
             if not map_id:
                 self._error(f"create {s['label']}: response had no map id")
                 continue
-            href = str(payload.get("href") or "") or map_href(self.client.base_url, map_id)
+            href = (
+                absolute_href(self.client.base_url, payload.get("href") or map_obj.get("href"))
+                or map_href(self.client.base_url, map_id)
+            )
             states.append(_MapState(slice=s, map_id=map_id, href=href))
             self.progress(f"companion map ready: {s['label']} ({map_id})")
         return states
+
+    # ------------------------------------------- whole investigation, compare
+
+    def build_investigation(self, fingerprint: str) -> dict[str, Any] | None:
+        """One map with every finding: the report's main live link.
+
+        It gets no deep dives or second opinions, so it costs no model calls.
+        """
+        try:
+            payload = self.client.create_map_from_scan(
+                self.order_id,
+                {"kind": "full"},
+                n=f"full-{fingerprint}",
+                title=(self.topic or "Full investigation")[:180],
+            )
+            map_obj = payload.get("map") or {}
+            map_id = str(map_obj.get("id") or "")
+            if not map_id:
+                self._error("create full investigation: response had no map id")
+                return None
+            claims = map_obj.get("claims") or (self.client.get_map(map_id) or {}).get("claims") or []
+        except MoyoMapApiError as exc:
+            self._error(f"create full investigation: {exc.code} {exc.message}")
+            return None
+        base = self.client.base_url
+        href = absolute_href(base, map_obj.get("href")) or map_href(base, map_id)
+        rows = []
+        for claim in claims:
+            if not isinstance(claim, dict) or not claim.get("claim"):
+                continue
+            number, link = claim_link(base, href, claim)
+            rows.append({"id": claim.get("id"), "claim": claim["claim"], "number": number, "href": link})
+        self.progress(f"companion map ready: full investigation ({map_id})")
+        return {"mapId": map_id, "href": href, "claims": rows}
+
+    def start_comparison(self, states: list[_MapState], fingerprint: str) -> tuple[str, str] | None:
+        """Start one comparison of the model maps. Returns ``(job id, compare id)``."""
+        models = [st for st in states if st.slice["kind"] == "model"]
+        if len(models) < 2:
+            return None
+        try:
+            job = _job_of(
+                self.client.start_compare(
+                    models[0].map_id,
+                    [st.map_id for st in models[1:]],
+                    order_id=self.order_id,
+                    n=f"models-{fingerprint}",
+                    models=[st.slice["model"] for st in models],
+                )
+            )
+        except MoyoMapApiError as exc:
+            self._error(f"compare model maps: {exc.code} {exc.message}")
+            return None
+        compare_id = str(job.get("compareId") or "")
+        return (str(job.get("id") or ""), compare_id) if compare_id else None
+
+    def finish_comparison(self, started: tuple[str, str] | None) -> dict[str, Any] | None:
+        if not started:
+            return None
+        job_id, compare_id = started
+        if job_id:
+            self._poll([job_id], self.compare_budget)
+        try:
+            compare = self.client.get_compare(compare_id) or {}
+        except MoyoMapApiError as exc:
+            self._error(f"read comparison: {exc.code}")
+            return None
+        if compare.get("status") != "ready":
+            self._error(f"comparison of the model maps is {compare.get('status') or 'missing'}; left out")
+            return None
+        return {**compare, "href": absolute_href(self.client.base_url, compare.get("href"))}
 
     # -------------------------------------------------------------- phase B
 
@@ -469,6 +568,8 @@ class CompanionBuilder:
                     "sourceModels": list(c.get("sourceModels") or []),
                     "significance": c.get("significance"),
                     "origin": "scan" if claim_fingerprint(c.get("claim", "")) in scan_fingerprints else "expansion",
+                    "number": claim_link(self.client.base_url, st.href, c)[0],
+                    "href": claim_link(self.client.base_url, st.href, c)[1],
                 }
                 for c in detail.get("claims") or []
                 if isinstance(c, dict)
@@ -543,18 +644,23 @@ class CompanionBuilder:
         fingerprint = report_fingerprint(report_data)
         slices = select_model_slices(report_data) + select_theme_slices(tree_layout)
         self.progress(f"companion maps: {len(slices)} slice(s) from the scan")
+        investigation = self.build_investigation(fingerprint)
         states = self.build_maps(slices, fingerprint)
+        started = self.start_comparison(states, fingerprint)
         if states:
             self.expand_themes(states, report_data, fingerprint)
             self.run_checks(states, fingerprint)
         scan_fps = {claim_fingerprint(r.get("claim", "")) for r in _findings(report_data)}
         maps = [self.collect(st, scan_fps) for st in states]
+        comparison = self.finish_comparison(started)
         return {
             "version": 1,
             "orderId": self.order_id,
             "topic": self.topic,
             "checkerPool": [entry.as_dict() for entry in checker_pool()],
             "maps": maps,
+            "investigation": investigation,
+            "comparison": comparison,
             "errors": list(self.errors),
         }
 
@@ -568,7 +674,33 @@ def order_companion_maps(payload: dict[str, Any]) -> list[dict[str, Any]]:
             if m.get(key):
                 row[key] = m[key]
         out.append(row)
+    full = payload.get("investigation")
+    if full:
+        out.append(
+            {"kind": "full", "label": "Full investigation", "mapId": full["mapId"], "href": full["href"]}
+        )
     return out
+
+
+def baseline_map_history(client: Any, baseline: dict[str, Any]) -> dict[str, Any] | None:
+    """Edits made since the baseline report on that report's whole-scan map."""
+    full = (baseline.get("companion_maps") or {}).get("investigation") or {}
+    map_id = str(full.get("map_id") or full.get("mapId") or "")
+    if not map_id:
+        return None
+    since = str(baseline.get("generated_at") or "") or None
+    try:
+        reply = client.map_history(map_id, since=since) or {}
+    except MoyoMapApiError as exc:
+        logger.warning("baseline map history: %s %s", exc.code, exc.message)
+        return None
+    return {
+        "mapId": map_id,
+        "href": full.get("href") or map_href(client.base_url, map_id),
+        "since": since,
+        "changes": list(reply.get("changes") or []),
+        "truncated": bool(reply.get("truncated")),
+    }
 
 
 def write_companion_maps(run_dir: Path, payload: dict[str, Any]) -> Path:

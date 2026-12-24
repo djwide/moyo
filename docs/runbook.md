@@ -933,6 +933,7 @@ moyo-gather deliverable --dir <explore-dir> # summary+exploration -> deliverable
 #   snapshot (default) = Exposure Snapshot (one-page.pdf + report.pdf)
 #   basis              = Basis Report (comprehensive)
 #   both
+#   changes            = Change Report (with --baseline <earlier report_data.json>)
 # Remediations off by default; add --include-remediation to opt in.
 # Finished local runs also upload to gs://senteguard-website-moyo-reports/
 # reports/<storageFolder>/ (same layout as Cloud Run). Pass --no-upload to skip.

@@ -9,7 +9,7 @@
   {% if fc.by_model %}
   <table class="data-table fact-table">
     <thead>
-      <tr><th>Model</th><th class="num">Checked</th><th class="num">Supports</th><th class="num">Partly</th><th class="num">Wrong</th><th class="num">Dead link</th><th class="num">Right</th></tr>
+      <tr><th>Model</th><th class="num">Checked</th><th class="num">Supports</th><th class="num">Partly</th><th class="num">Wrong</th><th class="num">Dead link</th><th class="num">Not read</th><th class="num">Fully support, of judged</th></tr>
     </thead>
     <tbody>
       {% for row in fc.by_model %}
@@ -20,12 +20,15 @@
         <td class="num">{{ row.partial }}</td>
         <td class="num">{{ (row.unsupported or 0) + (row.contradicted or 0) }}</td>
         <td class="num">{{ (row.broken or 0) + (row.fabricated or 0) }}</td>
-        <td class="num">{% if row.accuracy_pct is not none %}{{ row.accuracy_pct }}%{% else %}n/a{% endif %}</td>
+        <td class="num">{{ row.unjudged }}</td>
+        <td class="num">{{ row.label }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
   {% endif %}
+
+  {% if fc.by_model and fc.denominator_note %}<p class="section-note">{{ fc.denominator_note }}</p>{% endif %}
 
   {% if fc.problems %}
   <h3>Citations that do not hold up</h3>

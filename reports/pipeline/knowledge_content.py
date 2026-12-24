@@ -12,6 +12,7 @@ from typing import Any
 from graphics.style import short_model_name
 
 from .companion_maps import provider_label
+from .counts import citation_rate
 from .drift import drift_takeaway
 from .factcheck import OUTCOME_LABELS, fact_check_detail, fact_check_takeaway
 from .analysis import fallback_reconstruction
@@ -24,14 +25,15 @@ FIGURE_ORDER = (
      "(from training data), surfaced with web search, or a model-generated inference."),
     ("agreement_histogram", "How many models agree",
      "Each bar counts findings stated by that many models. Findings right of the dashed line "
-     "were stated by at least half of the models that answered."),
+     "were stated by more than half of the models that answered."),
     ("inference_chains", "Model-generated inferences, and what they rest on",
      "Conclusions the models drew themselves (right) and the premises behind each (left). Solid "
      "boxes are premises the model stated; dashed boxes are premises reconstructed by a separate "
      "analysis call and are not the model's words. These are reasoning, not established facts."),
     ("citation_accuracy", "Do the cited sources say what the models claim?",
      "Every bar is one model's cited sources. Each source was opened and read against the "
-     "claim it was cited for. The figure at the end is the share judged correct."),
+     "claim it was cited for. The figure at the end is fully "
+     "supporting citations out of those judged; unread pages are left out."),
     ("drift", "What changed since the last scan",
      "Per model: findings no longer stated (left of the line), stated again, and new."),
 )
@@ -214,9 +216,11 @@ def knowledge_content(
             "accuracy_pct": (
                 round(100 * float(fact["accuracy"])) if fact.get("accuracy") is not None else None
             ),
+            "denominator_note": citation_denominator_note(fact),
             "by_model": [
                 {
                     **row,
+                    **{k: v for k, v in citation_rate(row).items() if k in {"judged", "unjudged", "label"}},
                     "display": short_model_name(str(row.get("model") or ""), aliases),
                     "accuracy_pct": round(100 * float(row["accuracy"])) if row.get("accuracy") is not None else None,
                 }
@@ -263,6 +267,29 @@ def knowledge_content(
             ],
         }
     return out
+
+
+def citation_denominator_note(fact: dict[str, Any]) -> str:
+    """Why the per-model rows do not add up to the headline."""
+    rate = citation_rate(fact.get("totals") or {})
+    by_model = fact.get("by_model") or []
+    in_rows = sum(int(r.get("checked") or 0) for r in by_model)
+    checked = int(fact.get("checked") or 0)
+    note = (
+        "Percentages are fully supporting citations out of those judged. Partial support does not "
+        "count as support, and pages that could not be read are left out of the denominator."
+    )
+    if in_rows > checked:
+        note += (
+            f" A citation used by several models counts once for each, so the model rows add up to "
+            f"{in_rows}, not the {checked} citations checked ({rate['judged']} judged)."
+        )
+    elif in_rows < checked:
+        note += (
+            f" {checked - in_rows} of the {checked} citations had no independent checker and are "
+            "not credited to any model."
+        )
+    return note
 
 
 def _checked_by(row: dict[str, Any]) -> str | None:

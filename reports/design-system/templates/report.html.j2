@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="{{ css_href }}" />
 </head>
 <body>
+  {% include "components/live_footer.j2" %}
   {% set pages = content.pages %}
   {% set plan = (content.next_steps or {}).snapshot or {} %}
   {% set ns = namespace(parts=[

@@ -37,7 +37,7 @@
       {% for row in content.inventory or [] %}
       <tr id="claim-{{ row.id }}">
         <td class="mono">{{ row.id }}</td>
-        <td class="claim-cell">{{ row.claim | link_cites }} {{ source_refs(row.source_refs) }}{% if row.theme %}<span class="inventory-tag">{{ row.theme }}</span>{% endif %}{% if row.knowledge %}<span class="inventory-tag">{{ row.knowledge }}</span>{% endif %}</td>
+        <td class="claim-cell">{{ row.claim | link_cites }} {{ source_refs(row.source_refs) }}{% if row.live and row.live.href %} <a class="map-claim" href="{{ row.live.href }}">live map</a>{% endif %}{% if row.contested %}<span class="inventory-tag">Contested</span>{% endif %}{% if row.theme %}<span class="inventory-tag">{{ row.theme }}</span>{% endif %}{% if row.knowledge %}<span class="inventory-tag">{{ row.knowledge }}</span>{% endif %}</td>
         <td>{{ row.significance }}</td>
         <td>{{ row.evidence or row.evidence_status }}{% if row.citation_check %}<span class="inventory-tag inventory-tag--check">{{ row.citation_check }}</span>{% elif row.evidence_note and row.evidence == 'Unchecked' %}<span class="inventory-tag">{{ row.evidence_note }}</span>{% endif %}</td>
         <td class="mono">{{ row.agreement }}</td>

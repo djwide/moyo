@@ -111,6 +111,7 @@ sections:
   addons: []
 
 # drift.baseline: path to an earlier report_data.json for the same topic.
+# Also builds change-report.pdf. Same as --baseline on the CLI.
 drift:
   baseline: null
 
@@ -150,7 +151,8 @@ render:
   # unset to infer from a storefront wrap in exploration.md.
   # audience: organization
   show_request_full_report: false  # one-pager omits CTA; email may still CTA
-  # Link for Knowledge Map theme rows when no companion map matches the theme.
+  # Fallback live link and QR code when the run has no full investigation map,
+  # and the link for Knowledge Map theme rows with no matching companion map.
   moyomap_url: null
   page_size: A4
   design_system: design-system

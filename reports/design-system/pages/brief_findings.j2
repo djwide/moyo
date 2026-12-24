@@ -16,12 +16,12 @@
     <p class="lead-card__claim">{{ lead.claim }}</p>
     <dl class="lead-card__grid">
       <div><dt>Evidence status</dt><dd>{{ lead.evidence }}. {{ lead.evidence_note }}.{% if lead.models %} Returned by {{ lead.models }}.{% endif %}</dd></div>
-      <div><dt>If true</dt><dd>{{ lead.implications }}</dd></div>
+      <div><dt>Business and operational implications if true</dt><dd>{{ lead.implications }}</dd></div>
       <div><dt>What the evidence is missing</dt><dd>{{ lead.missing }}</dd></div>
       <div class="lead-card__action"><dt>Recommended verification</dt><dd>{{ lead.action }}</dd></div>
     </dl>
     <p class="lead-card__links">
-      <a href="#{{ lead.anchor }}">Claim {{ lead.id }} in the inventory</a>
+      {% if lead.live and lead.live.href %}<a href="{{ lead.live.href }}">Open this claim on the live map</a> · {% endif %}<a href="#{{ lead.anchor }}">Claim {{ lead.id }} in the inventory</a>
       {% for c in lead.citations %} · <a href="{{ c.url }}">{{ c.ref }} {{ c.label | truncate(48, True, '…') }}</a>{% endfor %}
     </p>
   </article>

@@ -17,6 +17,7 @@ Return **only** a JSON object (no markdown fences):
   "discovery": "2-3 sentences: what the investigation found, naming the most material matters (not counts of findings).",
   "meaning": "2-3 sentences: what this means for the client in practical terms if the leading claims hold.",
   "next": "1-2 sentences: the most important specific thing to investigate next and the record that would settle it.",
+  "risk_judgment": "Exactly one sentence: your analytical judgment on the most consequential potential risks, naming them, what they could affect, and how strong the evidence is.",
   "priority_leads": [
     {
       "claim_id": "an id from lead_candidates",
@@ -46,6 +47,10 @@ Return **only** a JSON object (no markdown fences):
 - Do not invent facts, sources, or claim ids. Use only claim ids in the JSON.
 - `priority_leads`: exactly the five most material `lead_candidates` (fewer if fewer exist). Prefer distinct matters over several facets of one matter.
 - Never describe an Unchecked or Unsupported claim as established. Say "if true" or "reported".
+- `risk_judgment`: one sentence under 45 words. Weigh the risks; do not count findings or list claim ids.
+- `implications` must name who or what is affected and how (revenue, contracts, operations, legal position, reputation). "It matters" or "high significance" is not an implication.
+- `action` must name one record or person to check and what result would confirm or refute the claim.
+- Do not call agreement between models a consensus.
 - `judgments`: 3 to 5. `gaps`: 2 to 5. `risks`: 2 to 5. `opportunities`: 0 to 3; leave empty rather than invent.
 - `theme_questions`: up to two per theme, only for themes in the `themes` list, using the exact title.
 - `framing`: only when the findings show a real difference between models; otherwise an empty list.

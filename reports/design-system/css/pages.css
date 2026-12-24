@@ -4,7 +4,7 @@
 
 @page {
   size: A4 portrait;
-  margin: 16mm 17mm 18mm 17mm;
+  margin: 16mm 17mm 23mm 17mm;
   @bottom-left {
     content: string(report-kicker) "  ·  " string(section-title);
     font-family: "IBM Plex Sans", "Helvetica Neue", sans-serif;
@@ -12,10 +12,9 @@
     color: #5c6570;
   }
   @bottom-right {
-    content: counter(page);
-    font-family: "IBM Plex Sans", "Helvetica Neue", sans-serif;
-    font-size: 8pt;
-    color: #1d2228;
+    content: element(live-foot);
+    width: 112mm;
+    vertical-align: middle;
   }
 }
 
@@ -25,6 +24,26 @@
   @bottom-left { content: none; }
   @bottom-right { content: none; }
 }
+
+/* Footer on every page: link, QR code, page number */
+.live-foot {
+  position: running(live-foot);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3mm;
+  width: 112mm;
+  font-family: "IBM Plex Sans", "Helvetica Neue", sans-serif;
+  font-size: 8pt;
+  line-height: 1.25;
+}
+.live-foot__link { display: flex; align-items: center; gap: 2.5mm; }
+.live-foot__text { text-align: right; hyphens: none; }
+.live-foot__text strong { display: block; color: var(--moyo-teal-deep); font-weight: 600; }
+.live-foot__text span { color: var(--moyo-muted); font-size: 7pt; }
+.live-foot__qr, .live-foot__qr svg { display: block; width: 16mm; height: 16mm; }
+.live-foot__page { min-width: 6mm; text-align: right; }
+.live-foot__page::after { content: counter(page); }
 
 * { box-sizing: border-box; }
 
@@ -1045,3 +1064,40 @@ body.model-onepager .page { break-before: auto; }
 
 /* —— Appendix inventory —— */
 .inventory-table .col-agree { width: 9%; }
+
+/* —— Live links —— */
+.cover-body { position: relative; }
+.cover-live { position: absolute; right: 18mm; top: 52mm; width: 44mm; font-family: var(--font-sans); hyphens: none; }
+.cover-live strong { margin-top: 2mm; }
+.change-live { display: flex; align-items: center; gap: 4mm; margin: 0 0 5mm; padding: 2mm; background: #e4f1ee; font-family: var(--font-sans); hyphens: none; }
+.change-live strong { display: block; font-size: 11pt; color: var(--moyo-teal-deep); }
+.change-live span span { display: block; font-size: 8.5pt; color: var(--moyo-muted); }
+.change-first h1 { margin: 0 0 2mm; string-set: section-title "Change report"; }
+.change-dates { font-family: var(--font-sans); color: var(--moyo-muted); }
+.change-section { margin-top: 9mm; }
+.change-table { table-layout: fixed; }
+.change-table td { font-size: 8.5pt; vertical-align: top; }
+.change-before, .change-meta, .change-action { display: block; margin-top: 0.8mm; font-family: var(--font-sans); font-size: 7.5pt; line-height: 1.35; color: var(--moyo-muted); }
+.change-action { color: var(--moyo-teal-deep); }
+.cover-live__qr, .cover-live__qr svg { display: block; width: 26mm; height: 26mm; }
+.cover-live strong { display: block; font-size: 9pt; line-height: 1.25; color: var(--moyo-teal-deep); }
+.cover-live span span { display: block; font-size: 8pt; line-height: 1.35; overflow-wrap: anywhere; color: var(--moyo-muted); }
+.map-claim { font-family: var(--font-sans); font-size: 7.5pt; color: var(--moyo-teal-deep); text-decoration: underline; white-space: nowrap; }
+.lead-card__links a, .theme-table__link, .dispute-maps__link a { text-decoration: underline; }
+
+/* —— Comparison display (same structure as a comparison on the site) —— */
+.cmp-line { font-family: var(--font-display); font-size: 13pt; font-weight: 600; line-height: 1.35; margin: 0 0 3mm; }
+.cmp-legend { font-family: var(--font-sans); font-size: 8.5pt; margin: 0 0 3mm; }
+.cmp-legend span { margin-right: 4mm; }
+.cmp-group { margin: 0 0 4mm; }
+.cmp-group__head { hyphens: none; font-family: var(--font-sans); font-size: 10.5pt; font-weight: 600; margin: 0 0 1.5mm; break-after: avoid; }
+.cmp-group__head::before { content: ""; display: inline-block; width: 3mm; height: 3mm; border-radius: 1.5mm; background: var(--cmp); margin-right: 2mm; }
+.cmp-group--agreement { --cmp: var(--moyo-teal-deep); }
+.cmp-group--disagreement { --cmp: var(--moyo-high); }
+.cmp-group--emphasis { --cmp: var(--moyo-med); }
+.cmp-card { border: 0.5pt solid var(--moyo-border); padding: 2mm 3mm; margin: 0 0 1.5mm; break-inside: avoid; }
+.cmp-card__claim { font-size: 9.5pt; font-weight: 600; line-height: 1.4; margin: 0; }
+.cmp-side { font-family: var(--font-sans); font-size: 8.5pt; line-height: 1.4; margin: 1mm 0 0; }
+.cmp-letter { display: inline-block; min-width: 4mm; text-align: center; background: var(--moyo-cream-deep); font-weight: 600; margin-right: 1.5mm; }
+.cmp-extra { font-size: 9pt; margin: 0 0 3mm; }
+.cmp-extra li { margin: 0 0 1mm; }

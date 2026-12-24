@@ -18,10 +18,11 @@ finding, out of the models that answered.
 
 from __future__ import annotations
 
-import math
 import re
 from collections import Counter
 from typing import Any, Iterable
+
+from .counts import answering_names, is_majority, model_count
 
 KNOWLEDGE_MODES = ("recalled", "retrieved", "inferred")
 MODE_LABELS = {
@@ -33,7 +34,7 @@ MODE_RANK = {mode: rank for rank, mode in enumerate(KNOWLEDGE_MODES)}
 
 CONSENSUS_TIERS = ("consensus", "shared", "single")
 CONSENSUS_LABELS = {
-    "consensus": "Cross-model agreement (half or more of the models)",
+    "consensus": "Majority agreement (more than half of the models)",
     "shared": "Shared (two or more models)",
     "single": "Single model",
 }
@@ -158,19 +159,12 @@ def inference_premises(finding: dict[str, Any], limit: int = 4) -> tuple[list[st
 
 
 def consensus_tier(n_models: int, n_answering: int) -> str:
-    if n_models >= 2 and n_answering >= 2 and n_models >= max(2, math.ceil(n_answering / 2)):
+    """``consensus`` needs more than half of the answering models."""
+    if is_majority(n_models, n_answering):
         return "consensus"
     if n_models >= 2:
         return "shared"
     return "single"
-
-
-def _answering_models(report_data: dict[str, Any], findings: list[dict[str, Any]]) -> list[str]:
-    seen: dict[str, None] = {}
-    for finding in findings:
-        for model in _finding_models(finding):
-            seen.setdefault(model, None)
-    return list(seen)
 
 
 def build_knowledge_profile(
@@ -180,13 +174,15 @@ def build_knowledge_profile(
     probes_enabled: bool | None = None,
     max_inferences: int = 6,
     unknown_without_signal: bool = False,
+    aliases: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Tag every finding and write ``report_data["knowledge"]``. Returns the profile."""
     wanted = [str(m) for m in web_search_models if str(m).strip()]
     findings_all = list(report_data.get("findings_all") or report_data.get("findings") or [])
     ranked = list(report_data.get("findings") or [])
-    answering = _answering_models(report_data, findings_all)
-    n_answering = len(answering)
+    # Display names, so one model prompted in two languages counts once.
+    n_answering = len(answering_names(findings_all, aliases))
+    answering = list(dict.fromkeys(m for f in findings_all for m in _finding_models(f)))
 
     def annotate(finding: dict[str, Any]) -> None:
         mode, by_model = classify_finding(
@@ -194,7 +190,7 @@ def build_knowledge_profile(
         )
         finding["knowledge_mode"] = mode
         finding["knowledge_by_model"] = by_model
-        finding["consensus_tier"] = consensus_tier(len(_finding_models(finding)), n_answering)
+        finding["consensus_tier"] = consensus_tier(model_count(finding, aliases), n_answering)
         if mode == "inferred":
             premises, confidence = inference_premises(finding)
             if premises:
@@ -219,7 +215,7 @@ def build_knowledge_profile(
             if mode in MODE_RANK:
                 per_model.setdefault(model, Counter())[mode] += 1
 
-    histogram = Counter(len(_finding_models(f)) for f in rows)
+    histogram = Counter(model_count(f, aliases) for f in rows)
     used = probes_enabled
     if used is None:
         used = any(
@@ -298,7 +294,7 @@ def knowledge_takeaway(profile: dict[str, Any]) -> str:
     sentence = sentence[0].upper() + sentence[1:] + "."
     if consensus:
         sentence += (
-            f" {consensus} finding{'s' if consensus != 1 else ''} reached cross-model agreement,"
+            f" {consensus} finding{'s were' if consensus != 1 else ' was'} stated by more than half of the models,"
             " which shows the claim is widely repeated, not that it is accurate."
         )
     return sentence
