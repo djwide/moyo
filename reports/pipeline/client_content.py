@@ -2,8 +2,8 @@
 
 Merged into the content document by :func:`pipeline.content.build_content_doc`:
 
-- executive summary in four questions (discovered / means / reliable / next)
-- five analyzed priority leads (implications, missing evidence, action, link)
+- executive summary in five blocks (principal / critical / discoveries / quality / actions)
+- five to eight analyzed priority leads (implications, missing evidence, action, link)
 - one-page evidence and source quality summary with citation-check categories
 - verification plan as specific investigation tasks by area
 - knowledge-map theme table
@@ -80,9 +80,9 @@ def priority_leads(
     analysis: Mapping[str, Any] | None,
     *,
     model_labels,
-    limit: int = 5,
+    limit: int = 8,
 ) -> list[dict[str, Any]]:
-    """Five analyzed leads. The analysis LLM's picks first, then by rank."""
+    """Five to eight analyzed leads. The analysis LLM's picks first, then by rank."""
     by_cid = {str(f.get("claim_id") or ""): f for f in findings}
     picked: list[Mapping[str, Any]] = [
         by_cid[cid] for cid in ((analysis or {}).get("leads") or {}) if cid in by_cid
@@ -90,8 +90,9 @@ def priority_leads(
     ranked = sorted(findings, key=lead_rank)
     high = [f for f in ranked if (f.get("dimensions") or {}).get("significance") == "High"] or ranked
     pool = picked + [f for f in high if f not in picked]
+    justified = min(limit, max(5, min(8, len(distinct(pool, limit)))))
     leads = []
-    for f in distinct(pool, limit):
+    for f in distinct(pool, justified):
         info = lead_analysis(dict(f), analysis)
         dims = f.get("dimensions") or {}
         leads.append(
@@ -196,6 +197,13 @@ def risk_judgment(
     return f"{risk}, but {proof}, so treat them as leads to verify rather than established exposure."
 
 
+def _lead_line(lead: Mapping[str, Any]) -> str:
+    evidence = lead.get("evidence") or "Unchecked"
+    exposure = next((c.get("value") for c in lead.get("chips") or [] if c.get("dim") == "exposure"), "")
+    extra = f", {exposure}" if exposure else ""
+    return f"{plain_text(lead.get('claim') or '')} ({lead.get('id')}; {evidence}{extra})"
+
+
 def executive_blocks(
     findings: Sequence[Mapping[str, Any]],
     *,
@@ -208,66 +216,83 @@ def executive_blocks(
     analysis = analysis or {}
     llm = analysis.get("source") == "llm"
 
-    discovery = analysis.get("discovery") if llm else ""
-    if not discovery:
-        top = leads[:3]
-        if top:
-            items = "; ".join(f"{_clip(l['claim'], 120)} ({l['id']})" for l in top)
-            areas = [a for a in dict.fromkeys(l["area"] for l in top) if a != area_label("general")]
-            discovery = f"The most material matters the models returned: {items}." + (
-                f" They concern {', '.join(a.lower() for a in areas)}." if areas else ""
-            )
-        else:
-            discovery = "The models returned no finding of high significance."
+    principal = analysis.get("principal") if llm else ""
+    if not principal:
+        principal = analysis.get("risk_judgment") if llm else ""
+    if not principal:
+        principal = risk_judgment(leads, analysis, profile)
 
-    meaning = analysis.get("meaning") if llm else ""
-    if not meaning:
-        areas = Counter(
-            classify_area(dict(f)) for f in findings if (f.get("dimensions") or {}).get("significance") == "High"
+    critical = analysis.get("critical") if llm else ""
+    if not critical:
+        top = list(leads)[:5]
+        critical = (
+            " ".join(_lead_line(lead) + "." for lead in top)
+            if top
+            else "No high-significance finding was returned."
         )
-        named = [k for k, _ in areas.most_common(3) if k != "general"][:2]
-        if named:
-            meaning = (
-                "If the leading claims hold, the main exposure is in "
-                + " and ".join(area_label(k).lower() for k in named)
-                + ". "
-                + IMPLICATIONS.get(named[0], IMPLICATIONS["general"])
+
+    discoveries = analysis.get("discoveries") if llm else ""
+    if not discoveries:
+        nonobvious = [
+            f
+            for f in findings
+            if (f.get("dimensions") or {}).get("exposure_type")
+            in {"Aggregated intelligence", "Sensitive inference", "Potential confidential exposure"}
+        ][:3]
+        if nonobvious:
+            discoveries = " ".join(
+                f"{plain_text(f.get('claim') or '')} "
+                f"({(f.get('dimensions') or {}).get('exposure_type')})."
+                for f in nonobvious
             )
         else:
-            meaning = (
-                "The findings describe what any AI user can learn about the subject today, "
-                "whether or not each claim is accurate."
+            discoveries = (
+                "The models did not surface an aggregated or inferred finding beyond "
+                "what a conventional search of the cited records would show."
             )
 
-    nxt = analysis.get("next") if llm else ""
-    if not nxt:
-        open_tasks = [t for t in tasks if t.get("open")][:2] or list(tasks)[:2]
+    quality = analysis.get("quality") if llm else ""
+    if not quality:
+        quality = reliability_text(citation, profile)
+    human = int((citation or {}).get("human_confirmed") or 0)
+    ai = int(profile.get("ai_checked") or 0)
+    quality += (
+        f" {human} finding{'s were' if human != 1 else ' was'} verified by a human reviewer"
+        f" and {ai} by an AI citation check."
+        if human or ai
+        else " No finding has been verified by a human reviewer."
+    )
+
+    actions = analysis.get("actions") if llm else ""
+    if not actions:
+        actions = analysis.get("next") if llm else ""
+    if not actions:
+        open_tasks = [t for t in tasks if t.get("open")][:3] or list(tasks)[:3]
         if open_tasks:
-            nxt = " ".join(
-                f"{t['area']}: {t['investigation']} ({t['open']} open high-significance finding"
-                f"{'s' if t['open'] != 1 else ''}"
-                + (f", starting with {t['claims'][0]['id']}" if t.get("claims") else "")
-                + ")."
+            actions = " ".join(
+                f"{t['area']}: {t['investigation']}"
+                + (f" Start with {t['claims'][0]['id']}." if t.get("claims") else ".")
                 for t in open_tasks
             )
         else:
-            nxt = "Confirm the leading claims against primary records before relying on them."
+            actions = "Confirm the leading claims against primary records before relying on them."
 
     return [
-        {"title": "What we discovered", "body": discovery},
-        {"title": "What it means for you", "body": meaning},
-        {"title": "How reliable the information is", "body": reliability_text(citation, profile)},
-        {"title": "What to investigate next", "body": nxt},
+        {"title": "Principal assessment", "body": principal},
+        {"title": "Critical exposures", "body": critical},
+        {"title": "Non-obvious discoveries", "body": discoveries},
+        {"title": "Evidence quality", "body": quality},
+        {"title": "Recommended actions", "body": actions},
     ]
 
 
 def executive_kpis(profile: Mapping[str, Any], citation: Mapping[str, Any] | None) -> tuple[list, list]:
     total = int(profile.get("total") or 0)
     kpis = [
-        {"value": total, "label": "Distinct findings"},
+        {"value": total, "label": "Findings"},
         {"value": (profile.get("significance") or {}).get("High", 0), "label": "High significance"},
-        {"value": profile.get("source_cited", 0), "label": "Cite a source"},
-        {"value": profile.get("multi_model", 0), "label": "Returned by 2+ models"},
+        {"value": profile.get("source_supported", 0), "label": "Source-supported"},
+        {"value": profile.get("high_unchecked", 0), "label": "High significance, unchecked"},
     ]
     secondary = []
     if citation:
@@ -342,7 +367,7 @@ def verification_section(
     rows = [
         {
             "id": _fid(f),
-            "claim": _clip(f.get("claim"), 150),
+            "claim": plain_text(f.get("claim") or ""),
             "full_claim": f.get("claim"),
             "evidence": (f.get("dimensions") or {}).get("evidence"),
             "agreement": (f.get("dimensions") or {}).get("agreement_label"),
@@ -362,9 +387,7 @@ def verification_section(
         "title": "Verification Plan",
         "takeaway": takeaway,
         "lede": (
-            "Specific investigations by area. Each names the primary record to obtain and what to "
-            "reconcile against it. The same tasks are exported as verification-tasks.json, keyed "
-            "by claim and MoyoMap node, so they can be flagged for investigation in MoyoMap."
+            "Each investigation names the primary record to obtain and what to reconcile against it."
         ),
         "tasks": [dict(t) for t in tasks],
         # Basis report and older templates read ``items``.

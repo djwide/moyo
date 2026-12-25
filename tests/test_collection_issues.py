@@ -149,6 +149,104 @@ def test_flat_claim_array_still_parses_and_keeps_parent_ids():
     assert _parse_extracted_claims('{"subsections": []}') == []
 
 
+def test_extract_chunk_llm_retries_truncated_json_with_higher_max_tokens():
+    truncated = """{
+  "subsections": [
+    {
+      "lead": {
+        "claim": "Acme opened a Cayman office.",
+        "raw_excerpt": "Acme opened a Cayman office."
+      }
+    },
+    {
+      "lead": {
+        "claim": "The office opened in 2019"""
+    complete = json.dumps(
+        {
+            "subsections": [
+                {
+                    "lead": {
+                        "claim": "Acme opened a Cayman office.",
+                        "raw_excerpt": "Acme opened a Cayman office.",
+                    },
+                    "claims": [
+                        {
+                            "claim": "The office opened in 2019.",
+                            "raw_excerpt": "opened in 2019",
+                        }
+                    ],
+                }
+            ]
+        }
+    )
+
+    class Fake:
+        spec = type("Spec", (), {"max_tokens": 8000})()
+
+        def __init__(self):
+            self.calls: list[int | None] = []
+
+        def complete(self, _prompt: str, max_tokens: int | None = None) -> str:
+            self.calls.append(max_tokens)
+            if max_tokens is None:
+                return truncated
+            return complete
+
+    client = Fake()
+    prompt = (
+        Path(__file__).resolve().parents[1] / "reports" / "prompts" / "extract_claims.md"
+    )
+    claims = extract_chunk_llm(
+        _chunk(),
+        client=client,
+        prompt_path=prompt,
+        require_raw_excerpt=True,
+        start_id=1,
+    )
+    assert client.calls == [None, 16000]
+    assert [row["claim"] for row in claims] == [
+        "Acme opened a Cayman office.",
+        "The office opened in 2019.",
+    ]
+
+
+def test_truncated_subsection_json_salvages_complete_claims():
+    text = """{
+  "subsections": [
+    {
+      "lead": {
+        "claim_id": "C0001",
+        "claim": "Outright bans correlate with higher exposure.",
+        "raw_excerpt": "Outright AI bans correlate with double the rate"
+      }
+    },
+    {
+      "lead": {
+        "claim_id": "C0002",
+        "claim": "Shadow AI incidents more than doubled"""
+    pairs = _parse_extracted_claims(text)
+    assert len(pairs) == 1
+    assert pairs[0][0]["claim"] == "Outright bans correlate with higher exposure."
+
+
+def test_heuristic_extract_keeps_numbered_findings_with_long_citations():
+    chunk = _chunk()
+    long_url = "https://vertexaisearch.cloud.google.com/grounding-api-redirect/" + ("A" * 180)
+    chunk.text = "\n".join(
+        (
+            f"{index}. **Finding {index} is a concrete sourced fact about shadow AI controls "
+            f"and employee data handling in large organizations:** Survey evidence shows "
+            f"the control changed exposure rates in 2025 "
+            f"([Outlet]({long_url}))."
+        )
+        for index in range(1, 6)
+    )
+    claims = heuristic_extract(chunk, 1)
+    assert len(claims) == 5
+    assert claims[0]["claim"].startswith("Finding 1 is a concrete sourced fact")
+    assert "Finding 5" in claims[4]["claim"]
+
+
 def test_heuristic_extract_groups_every_four_claims():
     chunk = _chunk()
     chunk.text = "\n".join(
@@ -360,3 +458,18 @@ def test_build_content_doc_keeps_collection_issues_off_user_facing_copy():
     assert "Incomplete sources" not in body
     assert "failed/empty" not in body
     assert "Connection error" not in body
+
+
+def test_split_if_large_breaks_numbered_lists_without_blank_lines():
+    from pipeline.parse import _split_if_large
+
+    text = "\n".join(
+        f"{index}. Finding {index} " + ("detail " * 40)
+        for index in range(1, 21)
+    )
+    parts = _split_if_large(text, max_tokens=200)
+    assert len(parts) > 1
+    assert all(part.strip() for part in parts)
+    joined = "\n".join(parts)
+    assert "Finding 1" in joined
+    assert "Finding 20" in joined

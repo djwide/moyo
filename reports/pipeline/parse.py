@@ -247,21 +247,63 @@ def parse_exploration(
     return chunks
 
 
+def _hard_split(text: str, max_tokens: int) -> list[str]:
+    """Cut a single oversized unit on a character budget."""
+    budget = max(1, int(max_tokens) * 4)
+    if len(text) <= budget:
+        return [text]
+    parts: list[str] = []
+    rest = text
+    while len(rest) > budget:
+        cut = rest.rfind(" ", 0, budget)
+        if cut < budget // 2:
+            cut = budget
+        parts.append(rest[:cut].rstrip())
+        rest = rest[cut:].lstrip()
+    if rest:
+        parts.append(rest)
+    return parts or [text]
+
+
+def _split_units(text: str) -> tuple[list[str], str]:
+    """Prefer blank-line paragraphs; numbered model answers often have neither."""
+    paras = re.split(r"\n{2,}", text)
+    if len(paras) > 1:
+        return paras, "\n\n"
+    lines = text.splitlines()
+    if len(lines) > 1:
+        return lines, "\n"
+    return [text], "\n"
+
+
+def _pack_units(units: list[str], joiner: str, max_tokens: int) -> list[str]:
+    parts: list[str] = []
+    buf: list[str] = []
+    for unit in units:
+        pieces = (
+            _hard_split(unit, max_tokens)
+            if _approx_tokens(unit) > max_tokens
+            else [unit]
+        )
+        for piece in pieces:
+            trial = joiner.join(buf + [piece])
+            if buf and _approx_tokens(trial) > max_tokens:
+                parts.append(joiner.join(buf))
+                buf = [piece]
+            else:
+                buf.append(piece)
+    if buf:
+        parts.append(joiner.join(buf))
+    return parts
+
+
 def _split_if_large(text: str, max_tokens: int) -> list[str]:
     if _approx_tokens(text) <= max_tokens:
         return [text]
-    paras = re.split(r"\n{2,}", text)
-    parts: list[str] = []
-    buf: list[str] = []
-    for p in paras:
-        trial = "\n\n".join(buf + [p])
-        if buf and _approx_tokens(trial) > max_tokens:
-            parts.append("\n\n".join(buf))
-            buf = [p]
-        else:
-            buf.append(p)
-    if buf:
-        parts.append("\n\n".join(buf))
+    units, joiner = _split_units(text)
+    parts = _pack_units(units, joiner, max_tokens)
+    if len(parts) == 1 and _approx_tokens(parts[0]) > max_tokens:
+        return _hard_split(parts[0], max_tokens)
     return parts or [text]
 
 

@@ -157,15 +157,32 @@ def reproduction_matrix_svg(rep: Mapping[str, Any] | None, *, width: int = 640) 
 
     y = grid_bottom + 26
     for note in notes:
+        claim = " ".join(str(note.get("label") or "").split())
+        prefix = f'{note["why"]}. '
+        lines = []
+        words = (prefix + claim).split()
+        line = ""
+        for word in words:
+            trial = f"{line} {word}".strip()
+            if len(trial) <= 124:
+                line = trial
+            else:
+                if line:
+                    lines.append(line)
+                line = word
+        if line:
+            lines.append(line)
         parts.append(
             f'<circle cx="8" cy="{y - 4:.1f}" r="8" fill="{INK}"/>'
             f'<text x="8" y="{y:.1f}" text-anchor="middle" font-family="{FONT}" '
             f'font-size="{SMALL_SIZE}" font-weight="700" fill="{WHITE}">{note["marker"]}</text>'
-            f'<text x="24" y="{y:.1f}" font-family="{FONT}" font-size="{SMALL_SIZE + 1}" fill="{INK}">'
-            f'<tspan font-weight="600">{escape_xml(note["why"])}.</tspan> '
-            f'{escape_xml(_clip_words(note["label"], max(30, 94 - len(note["why"]))))}</text>'
         )
-        y += 24
+        for li, text in enumerate(lines or [prefix.strip()]):
+            parts.append(
+                f'<text x="24" y="{y + li * 12:.1f}" font-family="{FONT}" font-size="{SMALL_SIZE + 1}" fill="{INK}">'
+                f'{escape_xml(text)}</text>'
+            )
+        y += 12 * max(1, len(lines)) + 8
     height = y - 8
     return svg_root(width, height, "".join(parts))
 

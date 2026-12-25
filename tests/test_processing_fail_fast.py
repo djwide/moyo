@@ -136,7 +136,7 @@ def test_cloud_extract_tuning_shrinks_chunks(monkeypatch):
     apply_cloud_extract_tuning(cfg)
     assert cfg["chunk"] == {"target_tokens": 2500, "max_tokens": 2500}
     assert cfg["extract"]["workers"] == 8
-    assert cfg["extract"]["max_tokens"] == 8000
+    assert cfg["extract"]["max_tokens"] == 16000
 
 
 def test_single_cluster_batch_skips_merge_pass(tmp_path):
@@ -189,16 +189,40 @@ def test_pool_runs_orders_in_isolated_children(monkeypatch):
 
     seen: dict = {}
 
-    def _run(argv, **kwargs):
-        seen["argv"] = argv
-        seen["env"] = kwargs["env"]
-        return SimpleNamespace(returncode=1)
+    class _Proc:
+        def __init__(self, argv, **kwargs):
+            seen["argv"] = argv
+            seen["env"] = kwargs["env"]
+            self.returncode = 1
 
-    monkeypatch.setattr(pool_worker.subprocess, "run", _run)
+        def wait(self, timeout=None):
+            return self.returncode
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            return None
+
+        def kill(self):
+            return None
+
+    monkeypatch.setattr(pool_worker.subprocess, "Popen", _Proc)
+    monkeypatch.setattr(pool_worker, "requeue_interrupted_order", lambda _order_id: False)
     assert pool_worker._run_claimed_order("ord_2") == 1
     assert seen["argv"][-1].endswith("cloud_worker.py")
     assert seen["env"]["ORDER_ID"] == "ord_2"
 
-    monkeypatch.setattr(pool_worker.subprocess, "run", lambda *_a, **_k: SimpleNamespace(returncode=-9))
+    class _Killed(_Proc):
+        def __init__(self, argv, **kwargs):
+            super().__init__(argv, **kwargs)
+            self.returncode = -9
+
+    requeued: list[str] = []
+    monkeypatch.setattr(pool_worker.subprocess, "Popen", _Killed)
+    monkeypatch.setattr(
+        pool_worker, "requeue_interrupted_order", lambda order_id: requeued.append(order_id) or True
+    )
     with pytest.raises(RuntimeError):
         pool_worker._run_claimed_order("ord_3")
+    assert requeued == ["ord_3"]

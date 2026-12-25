@@ -161,7 +161,7 @@ def reproduction(
         columns.append(
             {
                 "id": str(finding.get("present_id") or finding.get("cluster_id") or finding.get("claim_id") or ""),
-                "label": clip_label(finding.get("claim"), 140),
+                "label": " ".join(str(finding.get("claim") or "").split()),
                 "models": models,
                 "n": model_count(finding, aliases),
                 "sensitivity": int(finding.get("sensitivity") or 0),

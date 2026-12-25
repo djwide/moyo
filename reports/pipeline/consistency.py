@@ -69,6 +69,10 @@ def find_problems(
     same("Findings citing a source", truth["source_cited"], overview=totals.get("verified"),
          profile=profile.get("source_cited"), evidence_page=evidence.get("source_cited"),
          one_page=sheet_figures.get("source_cited"))
+    same("Source-supported findings", profile.get("source_supported"),
+         one_page=sheet_figures.get("source_supported"))
+    same("High significance, unchecked", profile.get("high_unchecked"),
+         one_page=sheet_figures.get("high_unchecked"))
     same("Returned by 2+ models", truth["multi_model"], overview=totals.get("corroborated"),
          profile=profile.get("multi_model"), one_page=sheet_figures.get("multi_model"))
     same("Contested", truth["contested"], profile=profile.get("contested"),

@@ -68,6 +68,7 @@ from pipeline.client_content import (
     executive_kpis,
     lead_rank,
     priority_leads,
+    _one_sentence,
     risk_judgment,
     verification_section,
 )
@@ -637,6 +638,10 @@ def _claim_inventory(
                 "evidence": dims.get("evidence") or "Unchecked",
                 "evidence_note": dims.get("evidence_note") or "",
                 "agreement": dims.get("agreement_label") or "",
+                "exposure_type": dims.get("exposure_type") or "",
+                "retrieval_method": dims.get("retrieval_method") or "",
+                "verified_by": dims.get("verified_by") or "",
+                "assertion_kind": dims.get("assertion_kind") or "",
                 "models": ", ".join(finding_models(f, aliases)),
                 "n_models": model_count(f, aliases),
                 "source_refs": list(f.get("source_refs") or []),
@@ -705,8 +710,9 @@ def _methodology_page(
             "prompting language, in original and reworded form.",
             "Every answer was split into individual claims. Claims that say "
             "the same thing were clustered into one finding.",
-            "Each finding is rated on three separate dimensions: significance, "
-            "evidence, and agreement. Contested findings are flagged in addition.",
+            "Each finding is rated on significance, evidence, agreement, and "
+            "exposure type. Retrieval method is recorded separately as "
+            "closed-book, web-assisted, or model inference.",
             "Findings were ranked by significance and evidence. The core "
             "report shows the leads; the appendix lists every finding.",
         ],
@@ -725,11 +731,12 @@ def _confidence_label(score: int) -> str:
 def _tested_model_labels(
     raw_names: list[str],
     aliases: dict[str, str] | None = None,
+    *,
+    exact: bool = False,
 ) -> list[str]:
-    """Exact model labels for covers: vendor/id kept, language suffix dropped.
+    """Short names for the report body. Exact identifiers stay on methodology.
 
-    Dedupes by short alias so ``ChatGPT (OpenAI gpt-4o) (French)`` does not
-    appear twice, but the printed name stays ``ChatGPT (OpenAI gpt-4o)``.
+    Dedupes by short alias so ``ChatGPT (OpenAI gpt-4o) (French)`` appears once.
     """
     labels: list[str] = []
     seen: set[str] = set()
@@ -737,11 +744,11 @@ def _tested_model_labels(
         text = str(raw or "").strip()
         if not text:
             continue
-        key = short_model_name(text, aliases)
+        key = short_model_name(text)
         if not key or key == "unknown" or key in seen:
             continue
         seen.add(key)
-        labels.append(full_model_name(text))
+        labels.append(full_model_name(text) if exact else key)
     return labels
 
 
@@ -1000,10 +1007,10 @@ def _onepage_sheet(
     priority = [
         {
             **{k: lead.get(k) for k in ("id", "evidence", "evidence_note", "chips", "live")},
-            "claim": _clip_claim(lead["claim"], 210),
-            "implications": _clip_claim(lead["implications"], 190),
-            "missing": _clip_claim(lead["missing"], 150),
-            "action": _clip_claim(lead["action"], 190),
+            "claim": plain_text(lead["claim"]),
+            "implications": plain_text(lead["implications"]),
+            "missing": plain_text(lead["missing"]),
+            "action": plain_text(lead["action"]),
             "source": next(iter(lead.get("citations") or []), None),
         }
         for lead in sorted(leads, key=lambda row: order.get(str(row.get("evidence")), 9))[:ONEPAGE_ROWS]
@@ -1032,11 +1039,11 @@ def _onepage_sheet(
         queue.append(
             {
                 "id": present_id(finding),
-                "claim": _clip_claim(claim, 170),
+                "claim": claim,
                 "evidence": dims.get("evidence"),
                 "evidence_note": dims.get("evidence_note") or "",
                 "chips": dims_chips(finding),
-                "action": _clip_claim(verification_action(finding), 150),
+                "action": verification_action(finding),
                 "live": live_claim(live, finding.get("claim")),
             }
         )
@@ -1059,16 +1066,21 @@ def _onepage_sheet(
         "topic": research_topic or display_topic,
         "judgment": judgment,
         "meta_line": (
-            f"{report_date} · {responded} of {n_attempted or models} models answered · "
-            f"{_language_phrase(languages)}"
+            f"{research_topic or display_topic} · {report_date} · "
+            f"{responded} models tested"
         ),
         "kpis": [
-            {"value": counts["findings"], "label": "Distinct findings"},
+            {"value": counts["findings"], "label": "Findings"},
             {"value": counts["high"], "label": "High significance"},
-            {"value": counts["source_cited"], "label": "Cite a source"},
-            {"value": counts["multi_model"], "label": "Returned by 2+ models"},
+            {"value": profile.get("source_supported", 0), "label": "Source-supported"},
+            {"value": profile.get("high_unchecked", 0), "label": "High significance, unchecked"},
         ],
-        "figures": {**counts, "evidence": dict(levels)},
+        "figures": {
+            **counts,
+            "evidence": dict(levels),
+            "source_supported": profile.get("source_supported", 0),
+            "high_unchecked": profile.get("high_unchecked", 0),
+        },
         "priority": priority,
         "queue": queue,
         "check_line": check_line,
@@ -1098,11 +1110,56 @@ def _swap_claim_refs(report_data: dict[str, Any], id_map: dict[str, str]) -> dic
     return out
 
 
-def _with_dispute_links(report_data: dict[str, Any], live: dict[str, Any]) -> dict[str, Any]:
+_PROVIDER_SHORT = {
+    "openai": "ChatGPT",
+    "anthropic": "Claude",
+    "google": "Gemini",
+    "alibaba": "Qwen",
+    "qwen": "Qwen",
+}
+
+
+def _short_dispute_model(name: str, aliases: dict[str, str], provider: str = "") -> str:
+    raw = str(name or "").strip()
+    short = short_model_name(raw, aliases)
+    if short and short != raw and short != "unknown":
+        return short
+    if ":" in raw:
+        prefix = raw.split(":", 1)[0].strip().lower()
+        if prefix in _PROVIDER_SHORT:
+            return _PROVIDER_SHORT[prefix]
+    mapped = _PROVIDER_SHORT.get(str(provider or "").strip().lower())
+    return mapped or short or raw
+
+
+def _with_dispute_links(
+    report_data: dict[str, Any],
+    live: dict[str, Any],
+    aliases: dict[str, str] | None = None,
+) -> dict[str, Any]:
     companion = report_data.get("companion_maps")
     if not companion:
         return report_data
-    rows = [{**row, "live": live_claim(live, row.get("claim"))} for row in companion.get("contested") or []]
+    aliases = aliases or {}
+    rows = []
+    for row in companion.get("contested") or []:
+        disputed = []
+        for item in row.get("disputed_by") or []:
+            disputed.append(
+                {
+                    **item,
+                    "model": _short_dispute_model(
+                        str(item.get("model") or ""),
+                        aliases,
+                        str(item.get("provider") or ""),
+                    ),
+                }
+            )
+        stated = [
+            _short_dispute_model(str(name), aliases)
+            for name in (row.get("stated_by") or [])
+        ]
+        rows.append({**row, "stated_by": stated, "disputed_by": disputed, "live": live_claim(live, row.get("claim"))})
     return {**report_data, "companion_maps": {**companion, "contested": rows}}
 
 
@@ -1261,18 +1318,11 @@ def build_content_doc(
 
     explore_meta = report_data.get("explore_meta") or {}
     alias_map = aliases or {}
-    models_tested = _tested_model_labels(
-        list(explore_meta.get("models_tested") or []),
-        alias_map,
-    )
-    if not models_tested:
-        models_tested = _tested_model_labels(
-            [
-                str(m.get("model") or "")
-                for m in (report_data.get("model_exposure") or [])
-            ],
-            alias_map,
-        )
+    model_roster = list(explore_meta.get("models_tested") or []) or [
+        str(m.get("model") or "") for m in (report_data.get("model_exposure") or [])
+    ]
+    models_tested = _tested_model_labels(model_roster, alias_map)
+    models_exact = _tested_model_labels(model_roster, alias_map, exact=True)
     strategies = list(explore_meta.get("strategies") or [])
     if not strategies:
         strategies = ["original", "paraphrase"]
@@ -1364,16 +1414,11 @@ def build_content_doc(
         tasks=tasks,
         leads=leads,
     )
-    n_high = profile["significance"].get("High", 0)
-    exec_page["takeaway"] = (
-        f"{n_high} of {len(findings)} findings are high significance"
-        + (
-            f"; {citation['supported']} of {citation['judged']} judged citations "
-            f"({citation['supported_pct']}%) fully support their claim."
-            if citation and citation["judged"]
-            else "; no cited source has been checked yet."
-        )
+    principal = next(
+        (block["body"] for block in exec_page["blocks"] if block["title"] == "Principal assessment"),
+        "",
     )
+    exec_page["takeaway"] = principal
     brief["kpis"], brief["secondary"] = executive_kpis(profile, citation)
     brief["leads"] = leads
     supported_leads = sum(1 for lead in leads if lead["evidence"] == "Supported")
@@ -1461,7 +1506,7 @@ def build_content_doc(
         citation=citation,
         profile=profile,
         leads=leads,
-        judgment=risk_judgment(leads, analysis, profile),
+        judgment=principal or risk_judgment(leads, analysis, profile),
         live=live,
         aliases=alias_dict,
     )
@@ -1470,7 +1515,7 @@ def build_content_doc(
     )
     inventory = _claim_inventory(findings, alias_dict, theme_of, live)
     methodology = _methodology_page(
-        models_tested=models_tested,
+        models_tested=models_exact,
         languages=prompt_languages,
         strategies=strategies,
         n_attempted=n_attempted,
@@ -1500,6 +1545,7 @@ def build_content_doc(
             "fuzz_mode": explore_meta.get("fuzz_mode") or "basic",
             "strategies": strategies,
             "models_tested": models_tested,
+            "models_exact": models_exact,
             "languages": prompt_languages,
             "brief": brief,
             "include_remediation": bool(include_remediation),
@@ -1542,23 +1588,23 @@ def build_content_doc(
                 "title": "Priority Leads",
                 "takeaway": brief["leads_takeaway"],
                 "body": (
-                    "Five matters, analyzed rather than listed. Each shows its "
-                    "significance, evidence, and agreement; what it would mean "
-                    "if true; what the evidence does not yet establish; and the "
-                    "specific step that would settle it."
+                    "The matters worth investigating first. Each shows its "
+                    "significance, evidence, agreement, and exposure type; what "
+                    "it would mean if true; what the evidence does not yet "
+                    "establish; and the specific record that would settle it."
                 ),
             },
             "evidence": {
-                "title": "Evidence and Source Quality",
+                "title": "Evidence, Source Quality, and Citation Fact-Check",
                 "takeaway": evidence_summary["takeaway"],
                 "body": (
-                    "Evidence is what opened sources establish. Significance "
-                    "(stakes if true) and agreement (how many models returned a "
-                    "claim) are separate dimensions; neither is evidence."
+                    "Evidence is what opened sources establish. A citation that "
+                    "does not support a claim is a bad citation, not proof the "
+                    "claim is false. Significance and agreement are separate."
                 ),
             },
             "model_comparison": {
-                "title": "Cross-Model Comparison",
+                "title": "Model Reliability and Disagreement",
                 "takeaway": comparison["title"],
                 "body": comparison["lede"],
                 "chart_caption": (
@@ -1693,7 +1739,7 @@ def build_content_doc(
             **{k: f"assets/{v}" for k, v in ASSET_NAMES.items()},
         },
         **knowledge_content(
-            _with_dispute_links(report_data, live),
+            _with_dispute_links(report_data, live, alias_map),
             aliases=alias_map,
             assets={k: f"assets/{v}" for k, v in ASSET_NAMES.items()},
         ),
@@ -1751,14 +1797,6 @@ def render_report_md(content: dict[str, Any]) -> str:
             out += [page["body"], ""]
         return out
 
-    lines += _section("risk_overview", "Exposure Overview")
-    for row in (content.get("overview") or {}).get("rows") or []:
-        lines.append(
-            f"- {row['model']}: {row['findings']} findings, {row['high']} high "
-            f"significance, {row['corroborated_pct']}% corroborated, "
-            f"{row['verified']} cite a source"
-        )
-    lines.append("")
     lines += _section("brief_findings", "Priority Leads")
     for lead in (meta.get("brief") or {}).get("leads") or []:
         chips = " · ".join(f"{c['label']}: {c['value']}" for c in lead.get("chips") or [])
@@ -1774,16 +1812,26 @@ def render_report_md(content: dict[str, Any]) -> str:
             "",
         ]
     lines.append("")
-    lines += _section("evidence", "Evidence and Source Quality")
+    lines += _section("evidence", "Evidence, Source Quality, and Citation Fact-Check")
     for level in (content.get("evidence_summary") or {}).get("levels") or []:
         lines.append(f"- {level['label']}: {level['count']} ({level['pct']}%), {level['high']} high significance")
     citation = (content.get("evidence_summary") or {}).get("citation") or {}
+    if citation.get("tier_note"):
+        lines += [citation["tier_note"], ""]
     for row in citation.get("rows") or []:
-        lines.append(f"- Citation check — {row['label']}: {row['count']} ({row['pct']}%)")
+        meaning = f" — {row['definition']}" if row.get("definition") else ""
+        lines.append(f"- Citation check — {row['label']}: {row['count']} ({row['pct']}%){meaning}")
     if citation.get("scope_note"):
         lines += ["", f"_{citation['scope_note']}_"]
     lines.append("")
-    lines += _section("model_comparison", "Cross-Model Comparison")
+    lines += _section("model_comparison", "Model Reliability and Disagreement")
+    for row in (content.get("overview") or {}).get("rows") or []:
+        lines.append(
+            f"- {row['model']}: {row['findings']} findings, {row['high']} high "
+            f"significance, {row['corroborated_pct']}% corroborated, "
+            f"{row['verified']} cite a source"
+        )
+    lines.append("")
     for qa in (content.get("model_compare") or {}).get("questions") or []:
         lines += [f"**{qa['q']}** {qa['a']}", ""]
     lines.append("")

@@ -25,7 +25,7 @@
 
   {% if k.inferences %}
   <h3>Model-generated inferences</h3>
-  <p class="section-note">Inferences are conclusions a model reasoned its way to. They show what an AI can work out about the topic, not what is established. Premises the model stated are kept apart from premises reconstructed by a separate analysis call, which are labeled as reconstructed.</p>
+  <p class="section-note">Retrieved facts are statements a model found or recalled. Genuine inferences are conclusions a model reasoned its way to. Retrieval method (closed-book, web-assisted, or model inference) is recorded separately from whether the finding is public, aggregated, inferred, or of unidentified provenance. Premises the model stated are kept apart from premises reconstructed by a separate analysis call.</p>
   {{ exhibit_by_key(content.exhibits, "inference_chains", graphics) }}
   <table class="data-table inference-table">
     <thead>
@@ -35,7 +35,7 @@
       {% for row in k.inferences[:4] %}
       {% set rec = row.reconstruction or {} %}
       <tr>
-        <td class="inference-table__claim">{{ row.claim | truncate(180, True, '…') }}<span class="contrast-models">{{ row.models | join(', ') }}</span></td>
+        <td class="inference-table__claim">{{ row.claim }}<span class="contrast-models">{{ row.models | join(', ') }}</span></td>
         <td>{% for p in row.premises or [] %}<p>{{ p }}</p>{% else %}<p class="muted">None stated</p>{% endfor %}</td>
         <td class="is-reconstructed">{% for p in rec.proposed_premises or [] %}<p>{{ p }}</p>{% else %}<p class="muted">{{ 'None proposed' if row.reconstructed else 'Not run for this report' }}</p>{% endfor %}</td>
         <td>{% for p in rec.evidence_gaps or [] %}<p>{{ p }}</p>{% endfor %}</td>

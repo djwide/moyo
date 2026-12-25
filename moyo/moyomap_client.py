@@ -163,7 +163,7 @@ class MoyoMapClient:
         *,
         order_id: str,
         n: int | str,
-        per_claim: int = 2,
+        per_claim: int = 1,
         claim_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"reviewers": "cross_provider", "perClaim": per_claim}

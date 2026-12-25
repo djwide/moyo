@@ -1,0 +1,96 @@
+{% from "components/macros.j2" import section_head, svg_asset, exhibit_by_key %}
+{% set page = content.pages.model_comparison %}
+{% set mc = content.model_compare or {} %}
+{% set dg = content.disagreement %}
+{% set ov = content.overview or {} %}
+<section class="page page--model-comparison" id="model-comparison">
+  {{ section_head(page.title or "Model Reliability and Disagreement", page.takeaway, "How reliably each model cited its sources, where the models disagree, and which findings only one model returned.") }}
+
+  {% if ov.rows %}
+  <table class="data-table overview-table">
+    <thead>
+      <tr>
+        <th>Model</th>
+        <th class="num">Findings</th>
+        <th class="num">High significance</th>
+        <th class="num">Also stated by another model</th>
+        <th class="num">Source-linked</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in ov.rows %}
+      <tr>
+        <td>{{ row.model }}</td>
+        <td class="num">{{ row.findings | format_int }}</td>
+        <td class="num">{{ row.high | format_int }}</td>
+        <td class="num">{{ row.corroborated_pct }}%</td>
+        <td class="num">{{ row.verified | format_int }} <span class="muted">({{ row.verified_pct }}%)</span></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+
+  {% if mc.table %}
+  <table class="data-table compare-table">
+    <thead>
+      <tr>
+        <th>Model</th>
+        <th class="num">High sig.</th>
+        <th class="num">Only this model</th>
+        <th class="num">Failed citations</th>
+        <th class="num">Unsourced, only this model</th>
+        <th>Strongest risk area</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in mc.table %}
+      <tr>
+        <td>{{ row.model }}</td>
+        <td class="num">{{ row.high }}</td>
+        <td class="num">{{ row.unique_high }}</td>
+        <td class="num">{% if row.judged_citations %}{{ row.wrong_citations }} of {{ row.judged_citations }}{% else %}<span class="muted">none checked</span>{% endif %}</td>
+        <td class="num">{{ row.no_source_single }}</td>
+        <td>{{ row.top_area }}{% if row.top_area_n %} <span class="muted">({{ row.top_area_n }})</span>{% endif %}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  <p class="section-note">"Failed citations" counts cited sources judged not to support the claim, contradicting it, or dead. A failed citation is not proof the claim is false.</p>
+  {% endif %}
+
+  {% if dg and dg.contested %}
+  <h3>Most disputed claims</h3>
+  {% for row in dg.contested[:4] %}
+  <article class="dispute-row">
+    <p class="dispute-row__claim">{{ row.claim }}{% if row.live and row.live.href %} <a class="map-claim" href="{{ row.live.href }}">live map</a>{% endif %}</p>
+    <p class="dispute-row__who">
+      <span class="dispute-row__label">Stated by</span> {{ row.stated_by | join(', ') if row.stated_by else 'one model' }}
+      {% if row.disputed_by %}<span class="dispute-row__sep">·</span>
+      <span class="dispute-row__label">Disputed by</span>
+      {% for d in row.disputed_by %}{{ d.model }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}
+    </p>
+  </article>
+  {% endfor %}
+  {% endif %}
+
+  {% set cd = content.compare_display if content.compare_display is defined and content.compare_display else {} %}
+  {% if cd.groups %}
+  {% if cd.bottom_line %}<p class="cmp-line">{{ cd.bottom_line }}</p>{% endif %}
+  {% for group in cd.groups %}
+  <div class="cmp-group cmp-group--{{ group.key }}">
+    <p class="cmp-group__head">{{ group.title }} <span class="muted">{{ group.count }}{% if group.count > group.points | length %}, {{ group.points | length }} shown{% endif %}</span></p>
+    {% for p in group.points %}
+    <div class="cmp-card">
+      <p class="cmp-card__claim">{{ p.claim }}</p>
+      {% for s in p.sides %}
+      <p class="cmp-side">{% if s.letter %}<span class="cmp-letter">{{ s.letter }}</span>{% endif %}<strong>{{ s.label }}</strong>{% if s.claim %}: {{ s.claim }}{% endif %}{% if s.ref %} <a class="mono" href="#claim-{{ s.ref }}">{{ s.ref }}</a>{% endif %}</p>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% endif %}
+
+  {{ svg_asset(content.assets.model_heatmap, graphics.get('model_heatmap'), 'wide') }}
+</section>

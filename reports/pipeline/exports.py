@@ -36,13 +36,16 @@ def write_client_exports(content: dict[str, Any], output_dir: Path) -> dict[str,
             path,
             [
                 "id", "claim", "significance", "evidence", "evidence_note", "agreement",
+                "exposure_type", "retrieval_method", "verified_by", "assertion_kind",
                 "models", "theme", "area", "produced", "citation_check", "source_refs",
                 "contested", "verification_action", "map_claim", "map_url",
             ],
             [
                 [
                     row.get("id"), row.get("claim"), row.get("significance"), row.get("evidence"),
-                    row.get("evidence_note"), row.get("agreement"), row.get("models"), row.get("theme"),
+                    row.get("evidence_note"), row.get("agreement"), row.get("exposure_type"),
+                    row.get("retrieval_method"), row.get("verified_by"), row.get("assertion_kind"),
+                    row.get("models"), row.get("theme"),
                     row.get("area"), row.get("knowledge"), row.get("citation_check"),
                     " ".join(row.get("source_refs") or []), "yes" if row.get("contested") else "",
                     row.get("action"), (row.get("live") or {}).get("number"), (row.get("live") or {}).get("href"),

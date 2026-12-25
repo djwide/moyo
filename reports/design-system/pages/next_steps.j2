@@ -36,24 +36,4 @@
   </ol>
   {% endif %}
 
-  {% if section.targets %}
-  <h3>{{ section.targets_title or "Findings to source next" }}</h3>
-  <table class="data-table targets-table">
-    <colgroup><col style="width: 9%" /><col style="width: 38%" /><col style="width: 12%" /><col style="width: 11%" /><col style="width: 30%" /></colgroup>
-    <thead>
-      <tr><th>ID</th><th>Finding</th><th>Evidence</th><th>Agreement</th><th>Specific next step</th></tr>
-    </thead>
-    <tbody>
-      {% for row in section.targets %}
-      <tr>
-        <td class="mono">{{ row.id }}</td>
-        <td>{{ row.claim }}{% if row.live and row.live.href %} <a class="map-claim" href="{{ row.live.href }}">live map</a>{% endif %}</td>
-        <td>{{ row.evidence or row.evidence_status }}</td>
-        <td>{{ row.agreement or row.models }}</td>
-        <td>{{ row.action }}</td>
-      </tr>
-      {% endfor %}
-    </tbody>
-  </table>
-  {% endif %}
 </section>

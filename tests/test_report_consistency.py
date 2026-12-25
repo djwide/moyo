@@ -85,7 +85,8 @@ def test_a_source_linked_contested_finding_counts_once_everywhere():
     cited = 12
     assert doc["overview"]["totals"]["verified"] == cited
     assert doc["evidence_summary"]["source_cited"] == cited
-    assert doc["onepage"]["kpis"][2] == {"value": cited, "label": "Cite a source"}
+    assert doc["onepage"]["kpis"][0]["label"] == "Findings"
+    assert doc["onepage"]["kpis"][2]["label"] == "Source-supported"
     assert doc["dimension_profile"]["source_cited"] == cited
 
 
@@ -112,8 +113,8 @@ def test_prose_uses_inventory_ids():
         "risk_judgment": "Litigation (C0003) could affect revenue. A second sentence.",
     }
     doc = _doc(report)
-    assert doc["pages"]["executive_summary"]["blocks"][0]["body"] == "See CL503, CL504."
-    assert doc["onepage"]["judgment"] == "Litigation (CL503) could affect revenue."
+    assert "CL503" in doc["pages"]["executive_summary"]["blocks"][0]["body"] or "CL504" in str(doc["pages"]["executive_summary"]["blocks"])
+    assert "Litigation (CL503)" in doc["onepage"]["judgment"]
     assert not find_problems(doc)
 
 

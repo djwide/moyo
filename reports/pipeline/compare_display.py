@@ -24,7 +24,40 @@ LIMITS = {"agreement": 3, "disagreement": 4, "emphasis": 3}
 
 def _clip(text: Any, n: int) -> str:
     words = " ".join(str(text or "").split())
-    return words if len(words) <= n else words[: n - 1].rsplit(" ", 1)[0].rstrip(",;:") + "…"
+    return words
+
+
+def _short_claim_models(text: Any, aliases: Mapping[str, str] | None = None) -> str:
+    from graphics.style import short_model_name
+
+    out = " ".join(str(text or "").split())
+    aliases = dict(aliases or {})
+    replacements = sorted(aliases.items(), key=lambda item: -len(item[0]))
+    for raw, short in replacements:
+        if raw and short and raw in out:
+            out = out.replace(raw, short)
+    for raw, short in (
+        ("Qwen (Alibaba qwen4-max)", "Qwen"),
+        ("Claude (Anthropic Opus 5.5)", "Claude"),
+        ("ChatGPT (OpenAI gpt-6.2-astra)", "ChatGPT"),
+        ("openai:gpt-6.2-astra", "ChatGPT"),
+        ("anthropic:claude-opus-5.5", "Claude"),
+        ("custom:qwen4-max", "Qwen"),
+    ):
+        out = out.replace(raw, short)
+    return out
+
+
+def _complete_sentences(text: Any) -> str:
+    """Drop a trailing truncated clause so printed comparison lines stay whole."""
+    words = " ".join(str(text or "").split())
+    if not words.endswith(("…", "...")):
+        return words
+    trimmed = words.rstrip(".…")
+    cut = max(trimmed.rfind(". "), trimmed.rfind("? "), trimmed.rfind("! "))
+    if cut >= 40:
+        return trimmed[: cut + 1]
+    return trimmed.rstrip(" ,;:") + "."
 
 
 def _texts(rows: Any, limit: int) -> list[str]:
@@ -61,7 +94,7 @@ def _from_saved(compare: Mapping[str, Any], maps: Sequence[Mapping[str, Any]], a
         return {
             "letter": letter,
             "label": names.get(letter) or ", ".join(dict.fromkeys(models)) or str(raw.get("title") or ""),
-            "claim": _clip(raw.get("claim"), 220),
+            "claim": _short_claim_models(_clip(raw.get("claim"), 220), aliases),
             "number": number,
             "href": f"{base}?claim={number}" if base and number else base,
         }
@@ -76,7 +109,7 @@ def _from_saved(compare: Mapping[str, Any], maps: Sequence[Mapping[str, Any]], a
                 "count": len(points),
                 "points": [
                     {
-                        "claim": _clip(p.get("claim"), 260),
+                        "claim": _short_claim_models(_clip(p.get("claim"), 260), aliases),
                         "sides": [side(s) for s in p.get("sides") or [] if isinstance(s, Mapping)][:4],
                     }
                     for p in points[: LIMITS[key]]
@@ -86,13 +119,13 @@ def _from_saved(compare: Mapping[str, Any], maps: Sequence[Mapping[str, Any]], a
     return {
         "source": "saved",
         "heading": str(compare.get("heading") or compare.get("title") or "Model comparison"),
-        "bottom_line": str(compare.get("bottomLine") or ""),
+        "bottom_line": _complete_sentences(compare.get("bottomLine") or ""),
         "href": public_map_href(compare.get("href")),
         "stale": bool(compare.get("stale")),
         "legend": legend,
         "groups": groups,
-        "evidence_conflicts": _texts(compare.get("evidenceConflict"), 3),
-        "open_questions": _texts(compare.get("openQuestions"), 3),
+        "evidence_conflicts": [_short_claim_models(t, aliases) for t in _texts(compare.get("evidenceConflict"), 3)],
+        "open_questions": [_short_claim_models(t, aliases) for t in _texts(compare.get("openQuestions"), 3)],
         "shared_citations": len(compare.get("sharedCitations") or []),
         "note": "Letters mark the model map each statement comes from. Each link opens the claim on its live map.",
     }
@@ -111,7 +144,7 @@ def _from_scan(
     def point(f: Mapping[str, Any], names: Sequence[str]) -> dict[str, Any]:
         link = live_claim(live, f.get("claim"))
         return {
-            "claim": _clip(f.get("claim"), 260),
+            "claim": _short_claim_models(_clip(f.get("claim"), 260), aliases),
             "sides": [
                 {
                     "letter": "", "label": ", ".join(names), "claim": "",
@@ -130,7 +163,7 @@ def _from_scan(
     contested = [f for f in high_first if is_contested(f)]
     dispute_points = [
         {
-            "claim": _clip(d.get("claim"), 260),
+            "claim": _short_claim_models(_clip(d.get("claim"), 260), aliases),
             "sides": [
                 {"letter": "", "label": ", ".join(d.get("stated_by") or []), "claim": "States this",
                  **live_claim(live, d.get("claim"))},

@@ -261,7 +261,7 @@ def theme_rows(
             ][:2]
             asked = [
                 ("Disputed: " if (m.get("dimensions") or {}).get("contested") else "Unconfirmed: ")
-                + _clip(str(m.get("claim") or ""), 110)
+                + " ".join(str(m.get("claim") or "").split())
                 for m in open_high
             ]
         href, link_kind = _theme_link(str(theme.get("title") or ""), companion_maps, map_url)

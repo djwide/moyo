@@ -301,7 +301,7 @@ def map_theme_svg(
         x = claim_x + level * 26
         w = claim_w - level * 26
         text = str(finding.get("claim") or finding.get("summary") or "")
-        lines = _wrap(text, int((w - 70) / 6.1), 2 if level else 3)
+        lines = _wrap(text, int((w - 70) / 6.1), 24)
         h = len(lines) * 14 + 12
         mode = str(finding.get("knowledge_mode") or "")
         stripe = MODE_COLORS.get(mode, RULE)
@@ -343,7 +343,7 @@ def map_theme_svg(
         finding = tree.by_id[cid]
         text = str(finding.get("claim") or finding.get("summary") or "")
         w = claim_w - level * 26
-        lines = _wrap(text, int((w - 70) / 6.1), 2 if level else 3)
+        lines = _wrap(text, int((w - 70) / 6.1), 24)
         h = len(lines) * 14 + 12
         if level == 0:
             parts.append(f'<path d="M{theme_w},{cy:.1f} C{theme_w + 20},{cy:.1f} {claim_x - 20},{ry + h / 2:.1f} '

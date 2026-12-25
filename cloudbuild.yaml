@@ -2,8 +2,9 @@
 #   - Cloud Run job moyo-report-worker-no-vpc (one-shot / health checks)
 #   - Cloud Run worker pool moyo-interactive-worker (Pub/Sub pool_worker.py)
 #
-# This file is NOT run on GitHub push. CI (.github/workflows/ci.yml) only
-# runs tests. Deploy with:
+# A push to GitHub main starts this build through Cloud Build trigger
+# moyo-main. CI (.github/workflows/ci.yml) still runs tests only.
+# Manual fallback:
 #   gcloud builds submit --config=cloudbuild.yaml --project=senteguard-website
 #
 # Console:
@@ -15,7 +16,8 @@
 # `gcloud builds submit` and produced worker: which Cloud Build rejects.
 #
 # Outside the repo: Cloud Build SA needs run.admin (or worker pool update) on
-# senteguard-website; optional Cloud Build trigger on moyo main. See moyo/docs/cloud_deploy.md
+# senteguard-website; Cloud Build trigger moyo-main on djwide/moyo main.
+# See docs/cloud_deploy.md
 #
 # User-managed Cloud Build SAs require an explicit log destination.
 options:

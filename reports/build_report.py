@@ -41,6 +41,7 @@ from pipeline.parse import (
 from pipeline.extract import extract_all, load_claims
 from pipeline.citations import attach_chunk_citations
 from pipeline.cluster import cluster_claims
+from pipeline.refine import annotate_findings, refine_claims
 from pipeline.score import score_report
 from pipeline.synthesize import synthesize
 from pipeline.graphics import ASSET_NAMES, generate_graphics, load_graphics_assets
@@ -1039,6 +1040,20 @@ def main(argv: list[str] | None = None) -> int:
             raise SystemExit(f"Missing {claims_path}; run extract first")
         claims = load_claims(claims_path)
 
+    if claims and (want("cluster") or want("score")) and not all(
+        c.get("exposure_type") for c in claims
+    ):
+        claims, refine_stats = refine_claims(claims)
+        with claims_path.open("w", encoding="utf-8") as f:
+            for c in claims:
+                f.write(json.dumps(c, ensure_ascii=False) + "\n")
+        print(
+            f"  → refine: kept {refine_stats['kept']}, "
+            f"dropped {refine_stats['dropped_non_claims']} non-claims, "
+            f"split {refine_stats['split_compounds']} compounds",
+            file=sys.stderr,
+        )
+
     # Real-world citations live in exploration.md → chunks.jsonl → claims.jsonl.
     # Refresh them onto the claims whenever the chunk manifest is available, so
     # reports cite sources even when extraction ran before this stage.
@@ -1186,6 +1201,13 @@ def main(argv: list[str] | None = None) -> int:
         if map_collapse:
             report_data["map_collapse"] = map_collapse
         apply_knowledge_and_drift(report_data, cfg, run_dir)
+        annotate_findings(list(report_data.get("findings_all") or []))
+        annotate_findings(list(report_data.get("findings") or []))
+        from pipeline.refine import figure_conflicts
+
+        report_data["figure_conflicts"] = figure_conflicts(
+            list(report_data.get("findings") or [])
+        )
         report_data_path.write_text(json.dumps(report_data, indent=2, ensure_ascii=False), encoding="utf-8")
         print(f"  → {report_data_path}", file=sys.stderr)
     elif start > stage_index("score"):

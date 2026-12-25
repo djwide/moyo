@@ -136,9 +136,15 @@ def parse_executive_payload(raw: Any) -> dict[str, Any]:
         summary = _str("top_finding_blurb")
     if not headline or len(headline) > 48:
         headline = "What AI Systems Reveal"
+    principal = _str("principal", "summary", "executive_summary", "body")
     return {
         "headline": headline,
-        "summary": summary,
+        "summary": principal or summary,
+        "principal": principal or summary,
+        "critical": _str("critical"),
+        "discoveries": _str("discoveries"),
+        "quality": _str("quality", "confidence_rationale"),
+        "actions": _str("actions", "defensive_action", "next"),
         "top_finding_blurb": _str("top_finding_blurb") or summary,
         "why_it_matters": _str("why_it_matters"),
         "confidence_label": _str("confidence_label"),
@@ -248,6 +254,11 @@ def synthesize(
         "model_contrast": report_data.get("model_contrast") or {},
         "knowledge": _knowledge_digest(report_data),
         "citation_check": _citation_digest(report_data),
+        "figure_conflicts": report_data.get("figure_conflicts") or [],
+        "analysis": {
+            k: (report_data.get("analysis") or {}).get(k)
+            for k in ("principal", "critical", "discoveries", "quality", "actions", "leads")
+        },
         **_companion_digest(report_data),
     }
     exec_path = prompts_dir / Path(
@@ -381,6 +392,13 @@ def synthesize(
                     report_data["what_else"] = parsed["what_else"]
                 if parsed.get("headline"):
                     report_data["headline"] = parsed["headline"]
+                analysis = dict(report_data.get("analysis") or {})
+                for key in ("principal", "critical", "discoveries", "quality", "actions"):
+                    if parsed.get(key) and not analysis.get(key):
+                        analysis[key] = parsed[key]
+                if analysis:
+                    analysis.setdefault("source", "llm")
+                    report_data["analysis"] = analysis
         if follow_path.exists():
             prompt = _fill(
                 follow_path.read_text(encoding="utf-8"),

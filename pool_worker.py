@@ -26,8 +26,9 @@ An exception before that — bad payload, or a crash that escaped
 subscription a dead-letter topic so a poison message does not retry forever.
 
 Up to ``MOYO_POOL_MAX_MESSAGES`` orders (default 4) run at once. MoyoMap
-map-pipeline runs take any free slot. Moyo Scan orders wait while a map run
-is queued, and they never occupy more than ``MOYO_POOL_SCAN_MAX_SLOTS``
+map-pipeline runs take any free slot. Storefront Moyo Scans normally launch
+as Cloud Run jobs; a leftover scan message still waits while a map run is
+queued, and scans never occupy more than ``MOYO_POOL_SCAN_MAX_SLOTS``
 (default 3) slots. A queued order older than the Pub/Sub retention window
 is marked failed and does not hold scans. The last
 ``MOYO_POOL_CHILD_RESERVED_SLOTS`` (default 1)
@@ -66,13 +67,22 @@ if str(REPO_ROOT) not in sys.path:
 from cloud_worker import (
     REBUILD_MODES,
     OrderClaim,
+    _CLAIM_IN_PROGRESS_STATUSES,
+    _init_firebase_app,
+    _orders_collection_candidates,
+    _skip_firebase,
     claim_queued_order,
     ensure_env_loaded,
     normalize_generation_mode,
     run_order,
+    utc_now,
 )
 
 logger = logging.getLogger("moyo.pool_worker")
+
+_SHUTTING_DOWN = threading.Event()
+_INFLIGHT_LOCK = threading.Lock()
+_INFLIGHT_CHILDREN: dict[str, subprocess.Popen] = {}
 
 # Report jobs are allowed to run for two hours. Keep the lease longer so
 # Pub/Sub does not redeliver an order that is still in progress.
@@ -377,18 +387,115 @@ def child_order_env(order_id: str, base: dict[str, str] | None = None) -> dict[s
     return env
 
 
+def requeue_interrupted_order(order_id: str) -> bool:
+    """Put a killed in-progress order back on the queue so another worker can run it.
+
+    A Cloud Run deploy sends SIGTERM and leaves ``generating`` claims stranded
+    until the 3-hour stale lease. Requeue immediately so Pub/Sub redelivery
+    can start the scan again.
+    """
+    if os.environ.get("ORDER_JSON") or _skip_firebase():
+        return False
+    try:
+        _init_firebase_app()
+        from firebase_admin import firestore
+
+        db = firestore.client()
+        ref = None
+        for collection in _orders_collection_candidates():
+            candidate = db.collection(collection).document(order_id)
+            if candidate.get().exists:
+                ref = candidate
+                break
+        if ref is None:
+            return False
+        now = utc_now()
+        transaction = db.transaction()
+
+        @firestore.transactional
+        def _apply(transaction: Any, order_ref: Any) -> bool:
+            snap = order_ref.get(transaction=transaction)
+            data = snap.to_dict() if snap.exists else None
+            if not data:
+                return False
+            status = str(data.get("reportStatus") or "").strip().lower()
+            if status not in _CLAIM_IN_PROGRESS_STATUSES:
+                return False
+            transaction.update(
+                order_ref,
+                {
+                    "reportStatus": "queued",
+                    "queuedAt": now,
+                    "updatedAt": now,
+                    "reportStage": None,
+                    "completedAt": None,
+                    "error": None,
+                },
+            )
+            return True
+
+        queued = bool(_apply(transaction, ref))
+        if queued:
+            logger.info("requeued interrupted order %s", order_id)
+        return queued
+    except Exception:
+        logger.exception("could not requeue interrupted order %s", order_id)
+        return False
+
+
+def _track_child(order_id: str, proc: subprocess.Popen) -> None:
+    with _INFLIGHT_LOCK:
+        _INFLIGHT_CHILDREN[order_id] = proc
+
+
+def _untrack_child(order_id: str) -> None:
+    with _INFLIGHT_LOCK:
+        _INFLIGHT_CHILDREN.pop(order_id, None)
+
+
+def interrupt_inflight_orders(*, wait_seconds: float = 2.0) -> list[str]:
+    """Stop child workers and requeue their orders during pool shutdown."""
+    with _INFLIGHT_LOCK:
+        items = list(_INFLIGHT_CHILDREN.items())
+    requeued: list[str] = []
+    for order_id, proc in items:
+        if proc.poll() is None:
+            proc.terminate()
+    deadline = time.time() + max(0.0, wait_seconds)
+    for order_id, proc in items:
+        remaining = max(0.0, deadline - time.time())
+        try:
+            proc.wait(timeout=remaining)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            try:
+                proc.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                logger.warning("child worker for %s did not exit after SIGKILL", order_id)
+        if requeue_interrupted_order(order_id):
+            requeued.append(order_id)
+        _untrack_child(order_id)
+    return requeued
+
+
 def _run_claimed_order(order_id: str) -> int:
     """Run one claimed order in a child process so concurrent orders stay isolated."""
-    completed = subprocess.run(
+    proc = subprocess.Popen(
         [sys.executable, str(REPO_ROOT / "cloud_worker.py")],
         cwd=str(REPO_ROOT),
         env=child_order_env(order_id),
-        check=False,
     )
-    if completed.returncode < 0:
-        # Killed by a signal (e.g. OOM): let Pub/Sub redeliver it.
-        raise RuntimeError(f"order {order_id} worker exited with signal {-completed.returncode}")
-    return completed.returncode
+    _track_child(order_id, proc)
+    try:
+        returncode = proc.wait()
+    finally:
+        _untrack_child(order_id)
+    if returncode < 0:
+        # Killed by a signal (deploy SIGTERM, OOM). Requeue so the next
+        # delivery is not stuck behind a live-looking generating claim.
+        requeue_interrupted_order(order_id)
+        raise RuntimeError(f"order {order_id} worker exited with signal {-returncode}")
+    return returncode
 
 
 def handle_message(
@@ -408,6 +515,9 @@ def handle_message(
     acquired = False
     map_run = False
     try:
+        if _SHUTTING_DOWN.is_set():
+            message.nack()
+            return
         order_id = order_id_from_payload(message.data)
         logger.info("received order %s", order_id)
         priority_hint = priority_from_payload(message.data)
@@ -442,6 +552,7 @@ def handle_message(
                 order_id,
                 decision.report_status or "processing",
             )
+            pause(reserved_backoff_seconds())
             message.nack()
             return
         code = run(order_id)
@@ -505,7 +616,9 @@ def main() -> int:
 
     def _stop(signum: int, _frame: Any) -> None:
         logger.info("received signal %s; shutting down", signum)
+        _SHUTTING_DOWN.set()
         streaming_pull.cancel()
+        interrupt_inflight_orders()
 
     signal.signal(signal.SIGTERM, _stop)
     signal.signal(signal.SIGINT, _stop)

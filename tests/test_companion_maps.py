@@ -256,7 +256,7 @@ def test_exhibits_and_content_only_with_companion_maps():
     assert keys == ["citation_accuracy", "model_contest", "bad_citations", "map_companion_1"]
     content = knowledge_content(report_data)
     dg = content["disagreement"]
-    assert dg["title"] == "Where the Models Disagree and Cite Badly"
+    assert dg["title"] == "Model Reliability and Disagreement"
     assert dg["maps"][0]["exhibit"]["label"] == "Exhibit 4"
     assert dg["no_independent_checker"] == 2
     problems = {p["url"]: p for p in content["fact_check"]["problems"]}

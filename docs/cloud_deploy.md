@@ -13,10 +13,12 @@ The build pushes `us-central1-docker.pkg.dev/senteguard-website/moyo/worker:${BU
 updates job `moyo-report-worker-no-vpc`, and updates worker pool
 `moyo-interactive-worker` (`python pool_worker.py`).
 
-The pool prefers MoyoMap map-pipeline runs over Moyo Scan orders. Scans wait
-while a map run is queued and use at most 3 slots, so a waiting map can still
-start. A queued order older than the 7-day Pub/Sub retention window no longer
-holds scans, and the pool marks it failed.
+Moyo Scan orders from admin, the site, and the API launch as Cloud Run job
+`moyo-report-worker-no-vpc`. The worker pool runs MoyoMap pipeline orders.
+If a leftover scan message still reaches the pool, scans wait while a map run
+is queued and use at most 3 slots, so a waiting map can still start. A queued
+order older than the 7-day Pub/Sub retention window no longer holds scans, and
+the pool marks it failed.
 
 ## GCP setup (outside this repo)
 
@@ -35,15 +37,22 @@ It needs at least:
 
 If the worker-pools step fails with `PERMISSION_DENIED`, grant `roles/run.admin` to the Cloud Build SA in IAM, wait a minute, and re-run the build.
 
-### 2. Optional: deploy on push to `main`
+### 2. Deploy on push to `main`
 
-GitHub Actions CI does **not** run this file. To automate:
+A push to [`djwide/moyo`](https://github.com/djwide/moyo) `main` starts Cloud
+Build trigger `moyo-main`, which runs `cloudbuild.yaml` at the repo root and
+updates both the job and the worker pool. GitHub Actions CI still runs tests
+only. Pull requests and other branches do not deploy.
 
-1. [Cloud Build Triggers](https://console.cloud.google.com/cloud-build/triggers?project=senteguard-website)
-2. **Create trigger** → connect the `moyo` GitHub repo (2nd gen connection if needed).
-3. Event: push to branch `main` (or release tag).
-4. Configuration: Cloud Build configuration file → `cloudbuild.yaml`, source location `moyo/` (or repo root with path `moyo/cloudbuild.yaml` depending on how the repo is connected).
-5. Save. Pushes to `main` then build + deploy job + pool.
+The 2nd-gen connection is `moyo-github` in `us-central1`, with repository
+`moyo` linked to `https://github.com/djwide/moyo.git`.
+
+Manual fallback remains:
+
+```bash
+cd moyo
+gcloud builds submit --config=cloudbuild.yaml --project=senteguard-website
+```
 
 ### 3. Verify after a build
 

@@ -230,6 +230,36 @@ def _singleton_groups(claim_ids: list[str]) -> list[list[str]]:
     return [[cid] for cid in claim_ids]
 
 
+def _claim_tokens(text: str) -> set[str]:
+    return {tok for tok in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(tok) > 2}
+
+
+def _claim_numbers(text: str) -> set[str]:
+    return {m.group(0).lower().replace(",", "").replace(" ", "") for m in _EXACT_NUMBER_RE.finditer(text or "")}
+
+
+def same_fact(left: dict, right: dict) -> bool:
+    """True when two claims state the same fact despite different wording."""
+    a = str(left.get("claim") or "")
+    b = str(right.get("claim") or "")
+    if not a or not b:
+        return False
+    na, nb = _claim_numbers(a), _claim_numbers(b)
+    if na and nb and na != nb and not (na <= nb or nb <= na):
+        return False
+    ta, tb = _claim_tokens(a), _claim_tokens(b)
+    if not ta or not tb:
+        return False
+    shared = ta & tb
+    union = ta | tb
+    jaccard = len(shared) / max(1, len(union))
+    if len(shared) >= 4 and jaccard >= 0.62:
+        return True
+    if na and na == nb and len(shared) >= 4 and jaccard >= 0.45:
+        return True
+    return False
+
+
 def _groups_by_normalized_text(claims: list[dict]) -> list[list[str]]:
     """Dry-run / test helper: exact normalized-text equality (not Jaccard)."""
     buckets: dict[str, list[str]] = defaultdict(list)
@@ -243,6 +273,61 @@ def _groups_by_normalized_text(claims: list[dict]) -> list[list[str]]:
             order.append(key)
         buckets[key].append(cid)
     return [buckets[k] for k in order]
+
+
+def merge_semantic_survivors(
+    claims: list[dict],
+    *,
+    corroboration_min_sources: int = 2,
+) -> list[dict]:
+    """Final same-fact pass over cluster survivors, including paraphrases."""
+    if len(claims) < 2:
+        return claims
+    parent = list(range(len(claims)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i in range(len(claims)):
+        for j in range(i + 1, len(claims)):
+            if same_fact(claims[i], claims[j]):
+                ri, rj = find(i), find(j)
+                if ri != rj:
+                    parent[rj] = ri
+    groups: dict[int, list[dict]] = defaultdict(list)
+    order: list[int] = []
+    for i, claim in enumerate(claims):
+        root = find(i)
+        if root not in groups:
+            order.append(root)
+        groups[root].append(claim)
+    out: list[dict] = []
+    for index, root in enumerate(order, start=1):
+        members = groups[root]
+        if len(members) == 1:
+            out.append(members[0])
+            continue
+        cluster_id = str(members[0].get("cluster_id") or f"CL{index:03d}")
+        merged = merge_claim_group(
+            members,
+            cluster_id=cluster_id,
+            corroboration_min_sources=corroboration_min_sources,
+        )
+        extra = []
+        scores = []
+        for member in members:
+            extra.extend(member.get("merged_from") or [member.get("claim_id")])
+            scores.extend(member.get("member_scores") or [])
+        merged["merged_from"] = list(dict.fromkeys(x for x in extra if x))
+        merged["merged_count"] = len(merged["merged_from"])
+        if scores:
+            merged["member_scores"] = scores
+        out.append(merged)
+    remap_parent_claim_ids(out)
+    return out
 
 
 def _parse_groups_payload(text: str, valid_ids: set[str]) -> list[list[str]] | None:
@@ -832,4 +917,25 @@ def cluster_claims(
     out = collapsed if collapse else annotated
     if collapse:
         remap_parent_claim_ids(out)
+        before = len(out)
+        out = merge_semantic_survivors(
+            out, corroboration_min_sources=corroboration_min_sources
+        )
+        if len(out) != before:
+            print(
+                f"  semantic merge: {before} → {len(out)} findings",
+                file=sys.stderr,
+            )
+            clusters = [
+                {
+                    "cluster_id": c.get("cluster_id"),
+                    "claim_ids": [c.get("claim_id")],
+                    "member_ids": list(c.get("merged_from") or [c.get("claim_id")]),
+                    "models": list(c.get("source_models") or []),
+                    "citations": list(c.get("citations") or []),
+                    "representative_id": c.get("claim_id"),
+                    "size": int(c.get("merged_count") or 1),
+                }
+                for c in out
+            ]
     return out, clusters

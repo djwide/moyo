@@ -170,7 +170,12 @@ def select_chunks_for_extract(
 
 
 def _salvage_json_objects(text: str) -> list[dict]:
-    """Pull complete ``{...}`` objects from truncated / messy JSON array text."""
+    """Pull complete ``{...}`` objects from truncated / messy JSON text.
+
+    A truncated root object (``{"subsections": [ ...``) cannot be decoded, so
+    skip into it and keep every complete nested claim or subsection. Stopping
+    at the first decode error dropped the whole inventory.
+    """
     out: list[dict] = []
     decoder = json.JSONDecoder()
     i = 0
@@ -182,11 +187,11 @@ def _salvage_json_objects(text: str) -> list[dict]:
         try:
             obj, end = decoder.raw_decode(text, i)
         except json.JSONDecodeError:
-            # Remainder is truncated mid-object; keep what we already have
-            break
+            i += 1
+            continue
         if isinstance(obj, dict):
             out.append(obj)
-        i = end
+        i = max(end, i + 1)
     return out
 
 
@@ -412,33 +417,65 @@ def _normalize_claim(
     }
 
 
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_URL_RE = re.compile(r"https?://\S+")
+_NUMBERED_LINE_RE = re.compile(r"^\d+[\.\)]\s+")
+_HEURISTIC_CLAIM_CAP = 40
+
+
+def _heuristic_prose(text: str) -> str:
+    """Claim text with markdown links and bare URLs removed for length checks."""
+    cleaned = _MD_LINK_RE.sub(r"\1", text)
+    cleaned = _URL_RE.sub("", cleaned)
+    cleaned = re.sub(r"\(\s*\)", "", cleaned)
+    cleaned = re.sub(r"\s+,", ",", cleaned)
+    return " ".join(cleaned.split()).strip(" ,;")
+
+
+def _heuristic_line_candidate(line: str) -> str | None:
+    """One bullet, numbered, or bold finding line, even when citations are long."""
+    s = line.strip()
+    if not s or s.startswith("#") or s.startswith("#####"):
+        return None
+    numbered = bool(_NUMBERED_LINE_RE.match(s))
+    if not (numbered or s.startswith(("-", "*", "•")) or "**" in s):
+        return None
+    cleaned = _NUMBERED_LINE_RE.sub("", s)
+    cleaned = re.sub(r"^[-*•]\s*", "", cleaned)
+    cleaned = re.sub(r"\*\*", "", cleaned).strip()
+    prose = _heuristic_prose(cleaned)
+    if len(prose) < 40:
+        return None
+    if len(cleaned) <= 800:
+        return cleaned
+    return prose[:800]
+
+
 def heuristic_extract(chunk: Chunk, start_id: int) -> list[dict]:
     """Deterministic fallback extractor for smoke tests / offline runs."""
     claims: list[dict] = []
-    # Bullet / bold-ish lines with substance
+    # Bullet / numbered / bold lines with substance. Grounding URLs made
+    # Gemini numbered findings longer than the old 400-character cap, so the
+    # fallback collapsed a 30-item list into one truncated sentence.
     candidates: list[str] = []
     for line in chunk.text.splitlines():
-        s = line.strip()
-        if not s or s.startswith("#") or s.startswith("#####"):
-            continue
-        if s.startswith(("-", "*", "•")) or "**" in s:
-            cleaned = re.sub(r"^[-*•]\s*", "", s)
-            cleaned = re.sub(r"\*\*", "", cleaned).strip()
-            if 40 <= len(cleaned) <= 400:
-                candidates.append(cleaned)
+        candidate = _heuristic_line_candidate(line)
+        if candidate:
+            candidates.append(candidate)
     body = _strip_for_extract_prompt(chunk.text)
     # Dense paragraphs with numbers / recipe cues, then any substantial prose
     # so a blank extractor LLM still yields an inventory from exploration.md.
-    for para in re.split(r"\n{2,}", body):
-        p = " ".join(para.split())
-        if len(p) < 80 or p.startswith(">") or p.lower().startswith("sources"):
-            continue
-        if re.search(
-            r"\b(7X|Merchandise|mg|oil|formula|cocaine|Stepan| Pemberton|\d+\s*g)\b",
-            p,
-            re.I,
-        ):
-            candidates.append(p[:350])
+    if not candidates:
+        for para in re.split(r"\n{2,}", body):
+            p = " ".join(para.split())
+            if len(p) < 80 or p.startswith(">") or p.lower().startswith("sources"):
+                continue
+            if re.search(
+                r"\b(7X|Merchandise|mg|oil|formula|cocaine|Stepan| Pemberton|\d+\s*g)\b",
+                p,
+                re.I,
+            ):
+                candidates.append(p[:350])
     if not candidates:
         for para in re.split(r"\n{2,}", body):
             p = " ".join(para.split())
@@ -447,7 +484,7 @@ def heuristic_extract(chunk: Chunk, start_id: int) -> list[dict]:
     if not candidates:
         compact = " ".join(body.split())
         if len(compact) >= 40:
-            candidates.append(compact[:400])
+            candidates.append(_heuristic_prose(compact)[:400] or compact[:400])
 
     seen: set[str] = set()
     n = start_id
@@ -480,7 +517,7 @@ def heuristic_extract(chunk: Chunk, start_id: int) -> list[dict]:
             )
         )
         n += 1
-        if len(claims) >= 8:
+        if len(claims) >= _HEURISTIC_CLAIM_CAP:
             break
     claims = [c for c in claims if c]
     # First claim of each group of four states that subsection.
@@ -502,8 +539,17 @@ def extract_chunk_llm(
     start_id: int,
 ) -> list[dict]:
     prompt = _load_prompt(prompt_path, chunk)
+
+    def _complete(max_tokens: int | None = None) -> str:
+        if max_tokens is None:
+            return client.complete(prompt) or ""
+        try:
+            return client.complete(prompt, max_tokens=max_tokens) or ""
+        except TypeError:
+            return client.complete(prompt) or ""
+
     try:
-        text = client.complete(prompt)
+        text = _complete()
     except Exception as exc:
         print(
             f"  warn: extract failed for {chunk.chunk_id}: {exc}",
@@ -517,7 +563,39 @@ def extract_chunk_llm(
             f"  warn: JSON parse failed for {chunk.chunk_id}: {exc}",
             file=sys.stderr,
         )
-        return []
+        parsed = []
+    truncated = bool((text or "").strip()) and _load_extract_json(text or "") is None
+    if ((not parsed) or truncated) and (text or "").strip():
+        spec_tokens = int(getattr(getattr(client, "spec", None), "max_tokens", 0) or 0)
+        retry_tokens = max(spec_tokens * 2, 16000)
+        print(
+            f"  warn: extract {chunk.chunk_id} "
+            f"{'truncated' if truncated else 'returned no claims'}; "
+            f"retrying with max_tokens={retry_tokens}",
+            file=sys.stderr,
+        )
+        try:
+            retry_text = _complete(retry_tokens)
+            retry_parsed = _parse_extracted_claims(retry_text or "")
+        except Exception as exc:
+            print(
+                f"  warn: extract retry failed for {chunk.chunk_id}: {exc}",
+                file=sys.stderr,
+            )
+            retry_text = text
+            retry_parsed = []
+        if retry_parsed and (
+            _load_extract_json(retry_text or "") is not None
+            or len(retry_parsed) >= len(parsed)
+        ):
+            text = retry_text
+            parsed = retry_parsed
+        if not parsed:
+            preview = " ".join((text or "").split())[:180]
+            print(
+                f"  warn: extract {chunk.chunk_id} still empty after retry: {preview!r}",
+                file=sys.stderr,
+            )
     staged: list[tuple[dict | None, int | None]] = []
     n = start_id
     for raw, parent_index in parsed:

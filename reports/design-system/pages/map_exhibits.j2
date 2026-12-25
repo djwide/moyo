@@ -50,7 +50,7 @@
   <p class="section-note">Evidence counts: S Supported · P Partial · U Unsupported · ? Unchecked (no source opened and judged). {% if tm.source == "llm" %}Themes were organized by an analysis model from the claim text.{% elif tm.source == "rules" %}Themes follow investigation areas assigned from each claim's text.{% endif %}</p>
   {% endif %}
 
-  {% for ex in maps if ex.key != "map_overview" %}
+  {% for ex in maps if ex.key in ("map_theme_1", "map_theme_2") %}
     {{ exhibit_figure(ex, graphics) }}
   {% endfor %}
 </section>

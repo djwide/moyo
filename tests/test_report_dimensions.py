@@ -88,6 +88,8 @@ def test_citation_summary_categories_and_scope():
     assert rows == {"supported": 1, "partial": 1, "unsupported": 0, "contradicted": 1, "dead": 1, "unjudged": 1}
     assert summary["human_confirmed"] == 1
     assert "not a verification rate" in summary["scope_note"]
+    assert "Citation confirmation tiers" in summary["tier_note"]
+    assert summary["rows"][0]["definition"]
     assert citation_check_summary({}) is None
 
 
@@ -281,15 +283,21 @@ def test_content_doc_and_exports(tmp_path):
         addons=["gaps"],
     )
     blocks = [b["title"] for b in doc["pages"]["executive_summary"]["blocks"]]
-    assert blocks == ["What we discovered", "What it means for you", "How reliable the information is",
-                      "What to investigate next"]
-    reliability = doc["pages"]["executive_summary"]["blocks"][2]["body"]
+    assert blocks == [
+        "Principal assessment",
+        "Critical exposures",
+        "Non-obvious discoveries",
+        "Evidence quality",
+        "Recommended actions",
+    ]
+    reliability = doc["pages"]["executive_summary"]["blocks"][3]["body"]
     assert "citations we could judge" in reliability and "not all 3 findings" in reliability
     lead = doc["meta"]["brief"]["leads"][0]
     assert {"implications", "missing", "action", "anchor", "chips"} <= set(lead)
-    assert [c["label"] for c in lead["chips"]] == ["Significance", "Evidence", "Agreement"]
+    assert [c["label"] for c in lead["chips"][:3]] == ["Significance", "Evidence", "Agreement"]
+    assert any(c["label"] == "Exposure" for c in lead["chips"])
     assert doc["next_steps"]["snapshot"]["tasks"]
-    assert doc["onepage"]["kpis"][2] == {"value": 2, "label": "Cite a source"}
+    assert doc["onepage"]["kpis"][2]["label"] == "Source-supported"
     assert doc["onepage"]["subject"] == "Example Co"
     assert doc["onepage"]["organization"] == "Example Co"
     assert doc["onepage"]["topic"] == "Example Co"
@@ -299,6 +307,7 @@ def test_content_doc_and_exports(tmp_path):
     assert {"findings_csv", "verification_tasks", "themes_json", "citation_checks_csv"} <= set(written)
     header = (tmp_path / "findings.csv").read_text().splitlines()[0]
     assert "significance,evidence,evidence_note,agreement" in header
+    assert "exposure_type,retrieval_method,verified_by" in header
     tasks = json.loads((tmp_path / "verification-tasks.json").read_text())["tasks"]
     assert tasks[0]["claims"][0]["claim_id"]
 

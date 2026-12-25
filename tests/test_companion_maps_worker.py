@@ -404,7 +404,7 @@ class FakeClient:
         self.calls.append(("cite", map_id))
         return self._job()
 
-    def start_second_opinions(self, map_id, *, order_id, n, per_claim=2, claim_ids=None):
+    def start_second_opinions(self, map_id, *, order_id, n, per_claim=1, claim_ids=None):
         self.calls.append(("opinion", map_id, per_claim))
         return self._job()
 
@@ -472,10 +472,10 @@ def test_builder_writes_contract_shape():
     assert theme["theme"] == "Litigation" and theme["sectionId"] == "section:0"
     assert theme["expansion"]["requested"] == 3 and theme["expansion"]["completed"] == 3
     assert any(c["origin"] == "expansion" for c in theme["claims"])
-    # Expansions only on theme maps; checks on every map, two reviewers per claim.
+    # Expansions only on theme maps; checks on every map, one reviewer per claim.
     assert all(call[1] in {"map4", "map5"} for call in client.calls if call[0] == "expand")
     assert sum(1 for call in client.calls if call[0] == "cite") == 5
-    assert all(call[2] == 2 for call in client.calls if call[0] == "opinion")
+    assert all(call[2] == 1 for call in client.calls if call[0] == "opinion")
     assert all(call[2]["action"] == cb.EXPAND_ACTION for call in client.calls if call[0] == "expand")
     # One whole-scan map: no deep dive, checks, or second opinions on it.
     full = payload["investigation"]

@@ -1,4 +1,4 @@
-{% from "components/macros.j2" import severity_badge, source_refs, evidence_box, citation_line %}
+{% from "components/macros.j2" import severity_badge, source_refs, evidence_box, citation_line, exhibit_figure %}
 {# Expects ``parts`` = appendix TOC entries #}
 {% set app = content.pages.appendix or {} %}
 <section class="page page--appendix" id="appendix">
@@ -21,6 +21,7 @@
       <col class="col-sig" />
       <col class="col-evidence" />
       <col class="col-agree" />
+      <col class="col-exposure" />
       <col class="col-models" />
     </colgroup>
     <thead>
@@ -30,6 +31,7 @@
         <th>Significance</th>
         <th>Evidence</th>
         <th>Agreement</th>
+        <th>Exposure</th>
         <th>Models</th>
       </tr>
     </thead>
@@ -41,11 +43,53 @@
         <td>{{ row.significance }}</td>
         <td>{{ row.evidence or row.evidence_status }}{% if row.citation_check %}<span class="inventory-tag inventory-tag--check">{{ row.citation_check }}</span>{% elif row.evidence_note and row.evidence == 'Unchecked' %}<span class="inventory-tag">{{ row.evidence_note }}</span>{% endif %}</td>
         <td class="mono">{{ row.agreement }}</td>
+        <td>{{ row.exposure_type }}{% if row.verified_by %}<span class="inventory-tag">{{ 'Human' if row.verified_by == 'human' else 'AI' }}</span>{% endif %}</td>
         <td>{{ row.models }}</td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
+
+  {% set extra_maps = (content.exhibits or []) | selectattr("group", "equalto", "map") | rejectattr("key", "in", ["map_overview", "map_theme_1", "map_theme_2"]) | list %}
+  {% if extra_maps %}
+  <h3 class="appendix-part" id="map-details">Additional knowledge-map diagrams</h3>
+  {% for ex in extra_maps %}
+    {{ exhibit_figure(ex, graphics) }}
+  {% endfor %}
+  {% endif %}
+
+  {% if content.fact_check and content.fact_check.problems %}
+  <h3 class="appendix-part" id="citation-details">Detailed citation checks</h3>
+  {% for row in content.fact_check.problems %}
+  <article class="fact-row fact-row--{{ row.outcome }}">
+    <div class="fact-row__head"><span class="fact-badge fact-badge--{{ row.outcome }}">{{ row.outcome_label }}</span>{% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}</div>
+    <p class="fact-row__claim">{{ row.claim }}</p>
+    {% if row.rationale %}<p class="fact-row__why">{{ row.rationale }}</p>{% endif %}
+  </article>
+  {% endfor %}
+  {% endif %}
+
+  {% set plan = (content.next_steps or {}).snapshot or {} %}
+  {% if plan.targets %}
+  <h3 class="appendix-part" id="verification-targets">{{ plan.targets_title or "High-significance findings without full support" }}</h3>
+  <table class="data-table targets-table">
+    <colgroup><col style="width: 9%" /><col style="width: 38%" /><col style="width: 12%" /><col style="width: 11%" /><col style="width: 30%" /></colgroup>
+    <thead>
+      <tr><th>ID</th><th>Finding</th><th>Evidence</th><th>Agreement</th><th>Specific next step</th></tr>
+    </thead>
+    <tbody>
+      {% for row in plan.targets %}
+      <tr>
+        <td class="mono">{{ row.id }}</td>
+        <td>{{ row.claim }}{% if row.live and row.live.href %} <a class="map-claim" href="{{ row.live.href }}">live map</a>{% endif %}</td>
+        <td>{{ row.evidence or row.evidence_status }}</td>
+        <td>{{ row.agreement or row.models }}</td>
+        <td>{{ row.action }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
 
   {% if content.evidence_findings %}
   <h3 class="appendix-part" id="transcripts">Transcript Excerpts for Top Leads</h3>

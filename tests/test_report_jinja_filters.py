@@ -90,17 +90,18 @@ def test_build_content_doc_uses_action_titles():
             "Claude (Anthropic Sonnet)": "Claude",
         },
     )
-    assert doc["meta"]["models_tested"] == [
+    assert doc["meta"]["models_tested"] == ["ChatGPT", "Claude"]
+    assert doc["meta"]["models_exact"] == [
         "ChatGPT (OpenAI gpt-4o)",
         "Claude (Anthropic Sonnet)",
     ]
     assert "GPT" not in doc["meta"]["models_tested"]
     assert doc["pages"]["executive_summary"]["title"] == "Executive Summary"
-    assert doc["meta"]["brief"]["kpis"][0]["label"] == "Distinct findings"
+    assert doc["meta"]["brief"]["kpis"][0]["label"] == "Findings"
     assert "Damaging" not in doc["meta"]["brief"]["scan_line"]
     assert doc["pages"]["brief_findings"]["title"] == "Priority Leads"
-    assert doc["pages"]["risk_overview"]["title"] == "Exposure Overview"
-    assert doc["pages"]["risk_overview"]["takeaway"]
+    assert doc["pages"]["evidence"]["title"] == "Evidence, Source Quality, and Citation Fact-Check"
+    assert doc["pages"]["model_comparison"]["title"] == "Model Reliability and Disagreement"
     assert doc["pages"]["executive_summary"]["takeaway"]
     assert doc["pages"]["methodology"]["title"] == "Methodology and Limitations"
     assert doc["next_steps"]["snapshot"]["title"] == "Verification Plan"
@@ -185,7 +186,8 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
                 "substantive_response": 1,
                 "claims_contributed": 1,
             },
-            "models_tested": ["ChatGPT (OpenAI gpt-4o)"],
+            "models_tested": ["ChatGPT"],
+            "models_exact": ["ChatGPT (OpenAI gpt-4o)"],
             "strategies": ["original"],
             "include_remediation": False,
         },
@@ -196,12 +198,12 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
             },
             "risk_overview": {"title": "Exposure Overview", "takeaway": "GPT surfaced the most findings."},
             "brief_findings": {"title": "Priority Leads"},
-            "evidence": {"title": "Evidence and Source Quality"},
-            "model_comparison": {"title": "Cross-Model Comparison"},
+            "evidence": {"title": "Evidence, Source Quality, and Citation Fact-Check"},
+            "model_comparison": {"title": "Model Reliability and Disagreement"},
             "methodology": {
                 "title": "Methodology and Limitations",
                 "takeaway": "This is a map, not a fact-check.",
-                "facts": [{"label": "Models queried", "value": "GPT"}],
+                "facts": [{"label": "Models queried", "value": "ChatGPT (OpenAI gpt-4o)"}],
                 "steps": ["Prompted."],
                 "limitations": ["Models repeat each other."],
             },
@@ -298,6 +300,19 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
                 },
             }
         ],
+        "onepage": {
+            "organization": "Vault",
+            "judgment": "A named exposure needs verification.",
+            "meta_line": "Vault · 21 Sep 2026",
+            "kpis": [
+                {"value": 1, "label": "Findings"},
+                {"value": 1, "label": "High significance"},
+                {"value": 0, "label": "Source-supported"},
+                {"value": 1, "label": "High significance, unchecked"},
+            ],
+            "priority": [],
+            "queue": [],
+        },
         "followups": [],
         "response_corpus": [
             {
@@ -351,10 +366,8 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
     assert "Disclosure Summary" in snap
     assert "AI Exposure Assessment" in snap
     assert "Priority Leads" in snap
-    assert "Exposure Overview" in snap
-    assert '<p class="takeaway">GPT surfaced the most findings.</p>' in snap
-    assert "Evidence and Source Quality" in snap
-    assert "Cross-Model Comparison" in snap
+    assert "Model Reliability and Disagreement" in snap
+    assert "Evidence, Source Quality, and Citation Fact-Check" in snap
     assert "Methodology and Limitations" in snap
     assert "Complete Claim Inventory" in snap
     assert "Cited Sources" in snap
@@ -362,7 +375,7 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
     for gone in ("Priority Findings", "Finding Index", "Verbatim Excerpts", "Exposure Radar"):
         assert gone not in snap
     core_end = snap.index('id="methodology"')
-    assert snap.index('id="exposure-overview"') < snap.index('id="priority-leads"') < core_end
+    assert snap.index('id="priority-leads"') < core_end
     assert core_end < snap.index('id="appendix"') < snap.index('id="model-gpt"') < snap.index('id="sources"')
     assert "Cluster Transcripts" in basis
     assert "Exposure Chains" in basis
@@ -399,10 +412,12 @@ def test_snapshot_and_basis_templates_include_table_of_contents():
     )
     assert "ChatGPT (OpenAI gpt-4o)" in snap
     assert "ChatGPT (OpenAI gpt-4o)" in basis
-    assert "ChatGPT (OpenAI gpt-4o)" in onepage
+    assert "ChatGPT" in onepage
+    assert "ChatGPT (OpenAI gpt-4o)" not in onepage
     assert "models-line" in onepage
-    assert ">Organization<" in onepage
-    assert ">Topic<" in onepage
+    assert "Principal assessment" in onepage
+    assert "Priority exposures" in onepage
+    assert "Recommended investigations" in onepage
     assert ">Organization<" in snap
     assert ">Topic<" in snap
 

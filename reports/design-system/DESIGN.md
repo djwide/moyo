@@ -26,9 +26,12 @@ reports/build/<run-id>/
 Shared presentation lives in `reports/design-system/` (not copied per run).
 
 **Density:** Findings, evidence, next steps, sources/citations, and glossary
-mix dense tables with a few spacious callouts. Major sections start on a
-new A4 page (`break-before: page`); sources and glossary may share a sheet.
-Do not lay out the report as a web-style infinite scroll of identical cards.
+mix dense tables with a few spacious callouts. Cover, executive summary,
+methodology, and the appendix start on a new A4 page. Other sections may
+continue on the same sheet when the previous section leaves substantial
+space. Executive summary, methodology, and the landscape snapshot are each
+one page. Do not lay out the report as a web-style infinite scroll of
+identical cards.
 
 ## Fonts
 
@@ -56,15 +59,17 @@ WeasyPrint embeds the WOFF files in `design-system/fonts/`. Do not fall back to 
 
 | Page | Purpose |
 |------|---------|
-| Cover | Brand, prompt, date, models |
-| Disclosure Summary | Narrative + stat strip |
-| Model Exposure | Findings-by-LLM bars + exposure radar |
-| Priority Findings | Lead finding + compact / band variants |
-| Verbatim Excerpts | Evidence boxes + graph |
-| Model Comparison | Commonality vs differences, then heatmap |
-| Finding Index | Compact findings table keyed by cluster |
-| Cited Sources | Source table with repeating headers |
-| Score Glossary | Glossary |
+| Cover | Brand, organization, topic, date, live-map QR in normal flow |
+| Executive Summary | Principal assessment, critical exposures, discoveries, evidence quality, actions |
+| Knowledge Map | Overview, theme table, one or two thematic diagrams |
+| What the AIs Know and Infer | Retrieved facts vs inferences; retrieval method shown separately |
+| Priority Leads | Five to eight leads with significance, evidence, agreement, exposure |
+| Evidence and Fact-Check | Source quality plus citation checks; remaining rows in the appendix |
+| Model Reliability | Cross-model comparison merged with disagreement |
+| Verification Plan | Specific records, dates, and pass/fail checks |
+| Methodology | One page; exact model identifiers |
+| Technical Appendix | Inventory, extra map diagrams, detailed citation checks, dossiers, glossary |
+| Snapshot | A4 landscape, one page: principal assessment, four figures, exposures, investigations |
 
 ## Components
 

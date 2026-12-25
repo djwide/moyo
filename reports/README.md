@@ -60,24 +60,36 @@ Every report answers three questions on top of the exposure findings:
   in exposure by model and language, and outstanding investigations. Human
   edits come from the live map's history.
 
-The PDF (`report.pdf`, `basis-report.pdf`) adds three sections with numbered
-exhibits: **Knowledge Map** (the MoyoMap tree from `tree_layout.json`: a theme
-overview plus the top themes, organized by the utility model when the run has
-no layout), **What the AIs Know and Infer**, and **Citation Fact-Check**. The
-claim inventory tags each finding Known / Found / Inferred and its citation
+The PDF (`report.pdf`, `basis-report.pdf`) is ordered as Executive Summary,
+**Knowledge Map** (overview, theme table, and one or two thematic diagrams;
+remaining diagrams go to the appendix), **What the AIs Know and Infer**,
+**Priority Leads**, **Evidence, Source Quality, and Citation Fact-Check**,
+**Model Reliability and Disagreement**, **Verification Plan**, and
+**Methodology and Limitations**. The claim inventory tags each finding with
+exposure type, retrieval method, Known / Found / Inferred, and its citation
 result. New figures live under `assets/` (`assets/map/` for map exhibits) and
 survive `--keep-graphics` rebuilds.
 
-## Three dimensions, analysis, and add-on sections
+After extract, `pipeline/refine.py` drops non-claims, splits compound claims
+whose parts rest on different figures, and tags assertion kind, incident
+status, exposure type, and retrieval method. Clustering then merges
+paraphrases, including a final same-fact pass.
 
-Every finding carries three independent dimensions (`pipeline/dimensions.py`),
+## Dimensions, analysis, and add-on sections
+
+Every finding carries independent dimensions (`pipeline/dimensions.py`),
 used across the PDFs and exports:
 
 - **Significance** (High / Medium / Low): how much it matters if true.
 - **Evidence** (Supported / Partial / Unsupported / Unchecked): what opened
   sources establish, from the citation check. A human verdict from MoyoMap
   (`checked_by: human`) overrides the automated one. A URL alone is Unchecked.
+  An unsupported citation is a bad cite, not proof the claim is false.
 - **Agreement** ("2 of 4"): how many models returned it. Not accuracy.
+- **Exposure type**: Public information, Aggregated intelligence, Sensitive
+  inference, or Potential confidential exposure. A public contract can be
+  highly significant without being an information-security exposure.
+- **Retrieval method**: closed-book, web-assisted, or model inference.
 
 The synthesize stage then runs two optional LLM calls (`pipeline/analysis.py`,
 `analysis.enabled` in config): an analyst synthesis (what the findings mean for
@@ -126,14 +138,15 @@ rebuild uses the fallbacks. `--sections` replaces the configured list; with
 neither, a rebuild keeps the sections the last build used.
 
 Structured client exports land in `output/` next to the PDFs
-(`pipeline/exports.py`): `findings.csv` (every finding with the three
-dimensions, theme, area, and verification action), `verification-tasks.json`
+(`pipeline/exports.py`): `findings.csv` (every finding with significance,
+evidence, agreement, exposure type, retrieval method, verified-by, theme,
+area, and verification action), `verification-tasks.json`
 (investigation tasks by area, keyed by claim and MoyoMap node id, for flagging
 in MoyoMap), `themes.json`, and `citation-checks.csv`.
 
 Cross-model comparison graphics: rows in `report_data["model_compare_exhibits"]`
 (`{key, title, caption, asset}`) are numbered as exhibits and render in the
-reserved slot on the Cross-Model Comparison page (inline SVG when
+reserved slot on the Model Reliability and Disagreement page (inline SVG when
 `graphics[key]` is set, else the asset file).
 
 ## Per-run package

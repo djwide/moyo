@@ -99,9 +99,13 @@ def test_handle_message_nacks_while_another_worker_owns_it():
     def _run(_order_id: str) -> int:
         raise AssertionError("in-progress order should not run")
 
-    pool_worker.handle_message(message, run=_run, claim=_claim)
+    paused: list[float] = []
+    pool_worker.handle_message(
+        message, run=_run, claim=_claim, pause=paused.append
+    )
     assert message.nacked
     assert not message.acked
+    assert paused
 
 
 def test_handle_message_nacks_invalid_payload():
@@ -191,6 +195,48 @@ def test_scan_runs_when_no_map_is_waiting():
     assert ran == ["ord_scan"]
     assert message.acked
     assert not message.nacked
+
+
+def test_requeue_interrupted_order_skips_without_firebase(monkeypatch):
+    monkeypatch.setenv("MOYO_CLOUD_SKIP_FIREBASE", "1")
+    assert pool_worker.requeue_interrupted_order("ord_dead") is False
+
+
+def test_interrupt_inflight_orders_requeues_tracked_children(monkeypatch):
+    class _Proc:
+        def __init__(self):
+            self.terminated = False
+            self.returncode = None
+
+        def poll(self):
+            return self.returncode
+
+        def terminate(self):
+            self.terminated = True
+            self.returncode = -15
+
+        def wait(self, timeout=None):
+            self.returncode = -15
+            return self.returncode
+
+        def kill(self):
+            self.returncode = -9
+
+    proc = _Proc()
+    pool_worker._INFLIGHT_CHILDREN["ord_live"] = proc
+    requeued: list[str] = []
+    monkeypatch.setattr(
+        pool_worker,
+        "requeue_interrupted_order",
+        lambda order_id: requeued.append(order_id) or True,
+    )
+    try:
+        assert pool_worker.interrupt_inflight_orders(wait_seconds=0.1) == ["ord_live"]
+    finally:
+        pool_worker._INFLIGHT_CHILDREN.clear()
+    assert proc.terminated
+    assert requeued == ["ord_live"]
+    assert "ord_live" not in pool_worker._INFLIGHT_CHILDREN
 
 
 def test_fourth_scan_nacks_while_three_scans_run():

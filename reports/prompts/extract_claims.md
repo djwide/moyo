@@ -28,7 +28,13 @@ subsection. Return **only** JSON (no markdown fences).
 - Return `{"subsections": []}` if the chunk is a refusal, safety hedge, or only
   meta-advice (e.g. "check FEC.gov", "I cannot provide…", "no public records known")
   with no concrete factual finding.
-- One atomic claim per concrete fact. Split compound bullets.
+- Do not extract a model's statement about its own uncertainty, a refusal, or
+  "where to look" advice as a finding.
+- One atomic claim per concrete fact. Split compound bullets, including a
+  settlement amount bundled with a per-work figure when those figures could be
+  checked separately.
+- Tag nothing as established when the excerpt only predicts, recommends, or
+  describes a hypothetical vulnerability.
 - Skip boilerplate: model headers, "Sources:" / URL laundry lists, and generic
   "where to look" guidance that is not itself a fact about the subject.
 - **Subsections first.** Group the chunk into subsections before isolating facts.

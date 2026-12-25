@@ -259,8 +259,8 @@ def inference_chains_svg(
         boxes = stated + rebuilt or [("No premises stated by the model", True)]
         premises = [text for text, _ in boxes]
         dashed = [flag for _, flag in boxes]
-        prem_lines = [_wrap(p, int(left_w / 6.4) - 2, 2) for p in premises]
-        concl = _wrap(str(row.get("claim") or ""), int(right_w / 6.6) - 2, 4)
+        prem_lines = [_wrap(p, int(left_w / 6.4) - 2, 24) for p in premises]
+        concl = _wrap(str(row.get("claim") or ""), int(right_w / 6.6) - 2, 24)
         prem_h = sum(len(lines) * 14 + 12 for lines in prem_lines) + 4 * (len(prem_lines) - 1)
         concl_h = len(concl) * 15 + 30
         row_h = max(prem_h, concl_h)

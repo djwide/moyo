@@ -1,12 +1,14 @@
-{% from "components/macros.j2" import section_head %}
+{% from "components/macros.j2" import section_head, exhibit_by_key %}
 {% set page = content.pages.evidence %}
 {% set ev = content.evidence_summary or {} %}
 {% set cc = ev.citation %}
+{% set fc = content.fact_check %}
 <section class="page page--evidence" id="evidence">
-  {{ section_head(page.title or "Evidence and Source Quality", page.takeaway, page.body) }}
+  {{ section_head(page.title or "Evidence, Source Quality, and Citation Fact-Check", page.takeaway, page.body) }}
 
   {% if cc %}
   <h3>Citation checks</h3>
+  {% if cc.tier_note %}<p class="scope-note">{{ cc.tier_note }}</p>{% endif %}
   <div class="check-summary">
     <div class="check-summary__lead">
       <span class="check-summary__value">{{ cc.supported_pct }}%</span>
@@ -14,25 +16,27 @@
       <span class="check-summary__sub">{{ cc.checked }} citations checked{% if cc.claims %} on {{ cc.claims }} findings{% endif %}{% if cc.unjudged %}; {{ cc.unjudged }} could not be read{% endif %}</span>
     </div>
     <table class="data-table check-table">
-      <colgroup><col style="width: 48%" /><col style="width: 14%" /><col style="width: 38%" /></colgroup>
-      <thead><tr><th>Result</th><th class="num">Checks</th><th class="check-table__bar-head">Share of judged</th></tr></thead>
+      <colgroup><col style="width: 28%" /><col style="width: 36%" /><col style="width: 10%" /><col style="width: 26%" /></colgroup>
+      <thead><tr><th>Result</th><th>Meaning</th><th class="num">Checks</th><th class="check-table__bar-head">Share of judged</th></tr></thead>
       <tbody>
         {% for row in cc.rows if row.count or row.key in ('supported', 'partial', 'unsupported') %}
         <tr class="check-table__row--{{ row.key }}">
           <td><span class="fact-badge fact-badge--{{ row.key }}">{{ row.label | replace(' (not judged)', '') }}</span></td>
+          <td class="check-table__def">{{ row.definition }}</td>
           <td class="num">{{ row.count }}</td>
           <td class="check-table__bar">{% if row.pct is none %}<span class="muted">not in the percentages</span>{% else %}<span class="ladder-bar"><span class="ladder-bar__fill ladder-bar__fill--{{ row.key }}" style="width: {{ row.pct }}%"></span></span><span class="ladder-bar__pct">{{ row.pct }}%</span>{% endif %}</td>
         </tr>
         {% endfor %}
         <tr class="check-table__human">
           <td>Confirmed by a human reviewer</td>
+          <td class="check-table__def">A human reviewer in MoyoMap can confirm or override an automated result.</td>
           <td class="num">{{ cc.human_confirmed }}</td>
           <td class="muted">{% if cc.human_confirmed %}Human verdicts override automated ones{% else %}Review checks in MoyoMap to confirm{% endif %}</td>
         </tr>
       </tbody>
     </table>
   </div>
-  <p class="scope-note">{{ cc.scope_note }}{% if content.fact_check %} Details of each failed and confirmed check follow in the Citation Fact-Check section.{% endif %}</p>
+  <p class="scope-note">{{ cc.scope_note }} A citation that does not support a claim is a bad citation. It is not, by itself, proof that the claim is false.</p>
   {% endif %}
 
   {% if ev.levels %}
@@ -58,6 +62,43 @@
     </tbody>
   </table>
   <p class="section-note">{{ ev.source_cited }} findings ({{ ev.source_cited_pct }}%) name a source URL. Naming a source is not support: a finding stays Unchecked until its source is opened and judged.{% if ev.contested %} {{ ev.contested }} finding{{ 's are' if ev.contested != 1 else ' is' }} also contested between models. Contested is a separate flag: those findings are counted in the rows above.{% endif %}</p>
+  {% endif %}
+
+  {% if fc %}
+  {{ exhibit_by_key(content.exhibits, "citation_accuracy", graphics) }}
+  {% if fc.by_model %}
+  <table class="data-table fact-table">
+    <thead>
+      <tr><th>Model</th><th class="num">Checked</th><th class="num">Supports</th><th class="num">Partly</th><th class="num">Wrong cite</th><th class="num">Dead link</th><th class="num">Not read</th><th class="num">Fully support, of judged</th></tr>
+    </thead>
+    <tbody>
+      {% for row in fc.by_model %}
+      <tr>
+        <td>{{ row.display }}</td>
+        <td class="num">{{ row.checked }}</td>
+        <td class="num">{{ row.supported }}</td>
+        <td class="num">{{ row.partial }}</td>
+        <td class="num">{{ (row.unsupported or 0) + (row.contradicted or 0) }}</td>
+        <td class="num">{{ (row.broken or 0) + (row.fabricated or 0) }}</td>
+        <td class="num">{{ row.unjudged }}</td>
+        <td class="num">{{ row.label }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+  {% if fc.problems %}
+  <h3>Citations that do not hold up</h3>
+  {% for row in fc.problems[:4] %}
+  <article class="fact-row fact-row--{{ row.outcome }}">
+    <div class="fact-row__head"><span class="fact-badge fact-badge--{{ row.outcome }}">{{ row.outcome_label }}</span>{% if row.models %}<span class="contrast-models">{{ row.models | join(', ') }}</span>{% endif %}{% if row.checked_by %}<span class="fact-row__checker">checked by {{ row.checked_by }}</span>{% endif %}</div>
+    <p class="fact-row__claim">{{ row.claim }}</p>
+    <p class="fact-row__source">Cited: {{ row.label or row.page_title or "source" }} · <span class="mono">{{ row.url | truncate(90, True, '…') }}</span></p>
+    {% if row.rationale %}<p class="fact-row__why">{{ row.rationale }}</p>{% endif %}
+  </article>
+  {% endfor %}
+  <p class="section-note">The remaining failed and confirmed checks are listed in the appendix.</p>
+  {% endif %}
   {% endif %}
 
   {% if ev.sources %}

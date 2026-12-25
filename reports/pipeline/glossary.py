@@ -82,11 +82,31 @@ _GROUPS: list[dict[str, Any]] = [
                 "claim. Agreement shows repetition, not accuracy.",
             ),
             (
+                "Exposure type",
+                "Public information, aggregated intelligence, sensitive "
+                "inference, or potential confidential exposure. A public "
+                "contract can be highly significant without being an "
+                "information-security exposure.",
+            ),
+            (
+                "Retrieval method",
+                "Closed-book, web-assisted, or model inference. This is how "
+                "the model produced the finding, separate from exposure type.",
+            ),
+            (
+                "Verified by",
+                "Whether a citation check was done by AI or confirmed by a "
+                "human reviewer. A human verdict overrides the automated one.",
+            ),
+            (
                 "Selected citation checks",
                 "Checks run on cited sources of the highest-ranked findings, up "
                 "to a per-report budget. Their results are not a verification "
-                "rate for every finding. Percentages are fully supporting citations "
-                "out of those judged; unread pages are reported but left out.",
+                "rate for every finding. Confirmation tiers are Fully supports, "
+                "Partly supports, Does not support, Contradicts, Broken or "
+                "nonexistent link, and Paywalled or unreadable. Percentages are "
+                "fully supporting citations out of those judged; unread pages "
+                "are reported but left out.",
             ),
         ],
     },

@@ -191,6 +191,9 @@ def build_knowledge_profile(
         finding["knowledge_mode"] = mode
         finding["knowledge_by_model"] = by_model
         finding["consensus_tier"] = consensus_tier(model_count(finding, aliases), n_answering)
+        from .refine import annotate_claim
+
+        annotate_claim(finding)
         if mode == "inferred":
             premises, confidence = inference_premises(finding)
             if premises:

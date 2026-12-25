@@ -236,6 +236,12 @@ def knowledge_content(
             "budget": fact.get("budget"),
             "independent": any(row.get("independence") for row in fact.get("checks") or []),
             "no_independent_checker": int(fact.get("no_independent_checker") or 0),
+            "tier_note": (
+                "Citation confirmation tiers: Fully supports means the opened page states the claim. "
+                "Partly supports means it states only part. Does not support and Contradicts mean "
+                "the page fails the claim. Broken or nonexistent link means the page could not be "
+                "opened. Paywalled or unreadable pages are reported and left unjudged."
+            ),
             "method": (
                 "We opened each cited page (HTTPS only), read the passages closest to the claim, "
                 + (
@@ -329,14 +335,14 @@ def disagreement_content(companion: dict[str, Any], exhibits: list[dict[str, Any
         "Each companion map is a slice of this scan, built without a new scan: one map per "
         "frontier model holding the claims that model stated, and deep-dive maps for the "
         "largest themes, which can add claims from a follow-up investigation. Every claim was then "
-        "reviewed by up to two models from providers that did not state it, and its cited "
+        "reviewed by a model from a provider that did not state it, and its cited "
         "pages were opened and checked the same way. A provider never reviews or checks its "
         "own model's claims; those checks are left out of every score."
     )
     if providers:
         method += f" Reviewers came from: {', '.join(providers)}."
     return {
-        "title": "Where the Models Disagree and Cite Badly",
+        "title": "Model Reliability and Disagreement",
         "takeaway": companion.get("takeaway") or "",
         "contest_by_model": contest.get("by_stated_model") or [],
         "contested": companion.get("contested") or [],

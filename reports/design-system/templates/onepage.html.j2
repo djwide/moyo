@@ -16,9 +16,12 @@
       <div class="brand-bar__slot brand-bar__slot--left">
         {% if logo_uri %}
         <img class="logo" src="{{ logo_uri }}" alt="MOYO" />
+        {% else %}
+        <span class="brand-word">MOYO</span>
         {% endif %}
       </div>
       <div class="brand-bar__slot brand-bar__slot--right">
+        <span class="brand-kicker">AI Exposure Assessment</span>
         {% if partner_logo_uri %}
         <img class="logo logo--partner" src="{{ partner_logo_uri }}" alt="SenTeGuard" />
         {% endif %}
@@ -26,36 +29,14 @@
     </header>
 
     <div class="snap-masthead">
-      <div class="snap-masthead__text">
-        <p class="eyebrow">AI Exposure Assessment</p>
-        <dl class="snap-fields">
-          <div>
-            <dt>Organization</dt>
-            <dd class="headline">{{ sheet.organization or content.meta.organization or sheet.subject or content.meta.display_topic or content.meta.topic }}</dd>
-          </div>
-          <div>
-            <dt>Topic</dt>
-            <dd class="snap-topic">{{ sheet.topic or content.meta.research_topic or content.meta.display_topic or content.meta.topic }}</dd>
-          </div>
-        </dl>
-        {% if sheet.meta_line %}
-        <p class="models-line">{{ sheet.meta_line }}</p>
-        {% else %}
-        <p class="models-line">{{ content.meta.report_date }}{% if content.meta.models_tested %} · {{ content.meta.models_tested | join(' · ') }}{% endif %}</p>
-        {% endif %}
-        {% if sheet.judgment %}<p class="snap-judgment">{{ sheet.judgment }}</p>{% endif %}
-      </div>
-      {% if live.href %}
-      <a class="snap-live" href="{{ live.href }}">
-        {% if live.qr %}<span class="snap-live__qr">{{ live.qr | safe }}</span>{% endif %}
-        <span class="snap-live__text">
-          <span class="snap-live__label">{{ live.label }}</span>
-          <span class="snap-live__detail">{{ live.detail }}</span>
-          <span class="snap-live__url">{{ live.display }}</span>
-        </span>
-      </a>
-      {% endif %}
+      <p class="headline">{{ sheet.organization or content.meta.organization or sheet.subject or content.meta.display_topic or content.meta.topic }}</p>
+      <p class="models-line">{{ sheet.meta_line or content.meta.report_date }}{% if content.meta.models_tested %} · {{ content.meta.models_tested | join(' · ') }}{% endif %}</p>
     </div>
+
+    <section class="snap-assess">
+      <h2>Principal assessment</h2>
+      <p>{{ sheet.judgment or "No high-significance exposure was returned in this scan." }}</p>
+    </section>
 
     {% if sheet.kpis %}
     <div class="metrics">
@@ -69,24 +50,13 @@
     {% endif %}
 
     <div class="snap-split">
-      <section class="snap-split__col snap-split__col--priority">
-        <h2>Priority findings</h2>
+      <section class="snap-split__col">
+        <h2>Priority exposures</h2>
         <ol class="finding-rows">
           {% for f in sheet.priority or [] %}
           <li>
-            <p class="chips"><span class="mono">{{ f.id }}</span>{% for c in f.chips %}<span class="chip chip--{{ c.dim }} chip--{{ c.value | lower | replace(' ', '-') }}">{{ c.label }}: {{ c.value }}{% if c.dim == 'agreement' %} models{% endif %}</span>{% endfor %}</p>
-            <p class="row-claim">{{ f.claim }}</p>
-            <dl class="row-facts">
-              <div><dt>If true</dt><dd>{{ f.implications }}</dd></div>
-              <div><dt>Evidence missing</dt><dd>{{ f.missing }}</dd></div>
-              <div class="row-facts__do"><dt>Verify</dt><dd>{{ f.action }}</dd></div>
-            </dl>
-            {% if f.live.href or f.source %}
-            <p class="row-links">
-              {% if f.live.href %}<a href="{{ f.live.href }}">Open this claim on the live map</a>{% endif %}
-              {% if f.source %}{% if f.live.href %} · {% endif %}<a href="{{ f.source.url }}">Cited source: {{ f.source.label | clip(60) }}</a>{% endif %}
-            </p>
-            {% endif %}
+            <p class="row-claim">{{ loop.index }}. {{ f.claim }}</p>
+            <p class="row-meta">{{ f.evidence or 'Unchecked' }} · {{ f.implications }} · {{ f.action }}</p>
           </li>
           {% else %}
           <li class="empty">No high-significance finding was returned.</li>
@@ -94,24 +64,31 @@
         </ol>
       </section>
       <section class="snap-split__col snap-split__col--queue">
-        <h2>Research queue</h2>
-        <ul class="finding-rows">
+        <h2>Recommended investigations</h2>
+        <ol class="finding-rows">
           {% for f in sheet.queue or [] %}
           <li>
-            <p class="chips"><span class="mono">{{ f.id }}</span>{% for c in f.chips if c.dim != 'significance' %}<span class="chip chip--{{ c.dim }} chip--{{ c.value | lower | replace(' ', '-') }}">{{ c.label }}: {{ c.value }}{% if c.dim == 'agreement' %} models{% endif %}</span>{% endfor %}</p>
-            <p class="row-claim">{{ f.claim }}</p>
-            <p class="row-next"><strong>Next:</strong> {{ f.action }}{% if f.live.href %} <a href="{{ f.live.href }}">Open this claim on the live map</a>{% endif %}</p>
+            <p class="row-claim">{{ loop.index }}. {{ f.claim }}</p>
+            <p class="row-meta">{{ f.evidence_note or f.missing or 'Required evidence' }}{% if f.action %} · {{ f.action }}{% endif %}</p>
           </li>
           {% else %}
-          <li class="empty">No other high-significance finding is waiting for evidence.</li>
+          <li class="empty">No investigation is waiting for evidence.</li>
           {% endfor %}
-        </ul>
+        </ol>
       </section>
     </div>
 
     <footer class="snap-foot">
-      <p><strong>Evidence.</strong> {{ sheet.profile }}{% if sheet.check_line %} <strong>Citation checks.</strong> {{ sheet.check_line }}{% endif %}</p>
-      <p>{{ sheet.method }}</p>
+      {% if live.href %}
+      <a class="snap-live" href="{{ live.href }}">
+        {% if live.qr %}<span class="snap-live__qr">{{ live.qr | safe }}</span>{% endif %}
+        <span class="snap-live__text">
+          <span class="snap-live__label">Open the interactive investigation</span>
+          <span class="snap-live__detail">Access all claims, sources, and model comparisons.</span>
+        </span>
+      </a>
+      {% endif %}
+      <p>Automated assessment. Findings require independent verification.</p>
     </footer>
   </article>
 </body>

@@ -1,7 +1,7 @@
 {% from "components/macros.j2" import section_head %}
 {% set page = content.pages.executive_summary %}
 <section class="page page--executive-summary" id="executive-summary">
-  {{ section_head(page.title or "Executive Summary", page.takeaway) }}
+  {{ section_head(page.title or "Executive Summary") }}
   {% set blocks = page.blocks or [] %}
   {% if blocks %}
   <div class="exec-blocks">
@@ -16,32 +16,8 @@
   <p class="section-lede">{{ page.body | link_cites }}</p>
   {% endif %}
 
-  {% set brief = content.meta.brief or {} %}
-  {% if brief.kpis %}
-  <dl class="kpi-row">
-    {% for item in brief.kpis %}
-    <div>
-      <span class="kpi-row__value">{{ item.value | format_int }}</span>
-      <span class="kpi-row__label">{{ item.label }}</span>
-    </div>
-    {% endfor %}
-  </dl>
-  {% endif %}
-  {% if brief.secondary %}
-  <dl class="kpi-tier">
-    {% for item in brief.secondary %}
-    <div>
-      <span class="kpi-tier__value">{{ item.value | format_int }}</span>
-      <span class="kpi-tier__label">{{ item.label }}</span>
-    </div>
-    {% endfor %}
-  </dl>
-  {% endif %}
-  {% if content.citation_summary %}
-  <p class="scope-note">{{ content.citation_summary.scope_note }}</p>
-  {% endif %}
   {% if content.meta.models_tested %}
   <p class="models-line">{{ content.meta.models_tested | join(' · ') }}</p>
   {% endif %}
-  <p class="dimension-key"><strong>Reading the findings.</strong> <em>Significance</em> is how much a claim matters if true. <em>Evidence</em> is what opened sources establish (Supported, Partial, Unsupported, Unchecked). <em>Agreement</em> is how many models returned it; it shows repetition, not accuracy.</p>
+  <p class="dimension-key"><strong>Reading the findings.</strong> <em>Significance</em> is how much a claim matters if true. <em>Evidence</em> is what opened sources establish. <em>Agreement</em> is how many models returned it. <em>Exposure type</em> says whether the information is public, aggregated, inferred, or of unidentified public provenance.</p>
 </section>

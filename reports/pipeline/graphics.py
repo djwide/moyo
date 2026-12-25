@@ -342,7 +342,7 @@ def generate_graphics(
         report_data["themes"] = themes
     if themes and themes[0].get("source") != "map":
         layout = themes_layout(themes, map_topic)
-    exhibits = map_exhibits(layout, map_findings, topic=map_topic, max_theme_exhibits=2)
+    exhibits = map_exhibits(layout, map_findings, topic=map_topic, max_theme_exhibits=6)
     for exhibit in exhibits:
         graphics[exhibit["key"]] = exhibit["svg"]
     report_data["map_exhibits"] = [

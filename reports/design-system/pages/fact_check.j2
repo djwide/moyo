@@ -53,6 +53,7 @@
   {% endfor %}
   {% endif %}
 
+  {% if fc.tier_note %}<p class="section-note">{{ fc.tier_note }}</p>{% endif %}
   <p class="section-note"><strong>How this is checked.</strong> {{ fc.method }}</p>
 </section>
 {% endif %}

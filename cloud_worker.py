@@ -2234,7 +2234,10 @@ def _write_report_config(
 # chunks run side by side and each finishes well inside the processing deadline.
 CLOUD_CHUNK_MAX_TOKENS = 2500
 CLOUD_EXTRACT_WORKERS = 8
-CLOUD_EXTRACT_MAX_TOKENS = 8000
+# URL-heavy numbered findings need more than 8k completion tokens once
+# Gemini spends part of the budget on reasoning. 16k leaves room for a
+# full subsection extract without truncating the JSON mid-claim.
+CLOUD_EXTRACT_MAX_TOKENS = 16000
 
 
 def _env_int(name: str, default: int) -> int:
